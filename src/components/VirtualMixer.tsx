@@ -1,869 +1,2011 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { HelpCircle, Activity, Play, Square, Music, Waves, Mic, MicOff, Plus, Trash2, X, ChevronDown, Volume2, Power } from 'lucide-react';
+import {
+  HelpCircle,
+  Play,
+  Square,
+  Volume2,
+  Mic,
+  MicOff,
+  Upload,
+  RotateCcw,
+  X,
+  Sliders,
+  AlertCircle,
+  Sparkles,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import { Logo } from './Logo';
 
 // ─────────────────────────────────────────────
-// Types
+// Types & Track Catalog
 // ─────────────────────────────────────────────
 interface ChannelData {
   id: number;
   name: string;
-  trim: number;       // 0-100
-  reverb: number;     // 0-100
-  pan: number;        // -100 to 100
+  role: string;
+  accent: string;
+  accentSoft: string;
+  stemId: string;
+  customUrl?: string;
+  customName?: string;
+  trim: number; // 0-100 (50 = 0 dB)
+  reverb: number; // 0-100
+  pan: number; // -100 to 100
   muted: boolean;
   solo: boolean;
-  fader: number;      // 0-100
-  eq: { high: number; midFreq: number; midGain: number; low: number }; // each 0-100
-  comp: { attack: number; release: number; threshold: number }; // each 0-100
+  fader: number; // 0-100 (75 = 0 dB)
+  eq: {
+    high: number; // 0-100 (50 = 0 dB)
+    midFreq: number; // 0-100 (250 Hz - 5 kHz)
+    midGain: number; // 0-100 (50 = 0 dB)
+    low: number; // 0-100 (50 = 0 dB)
+  };
+  comp: {
+    attack: number; // 0-100
+    release: number; // 0-100
+    threshold: number; // 0-100
+  };
 }
 
-interface Song {
-  id: string; title: string; url: string; artist?: string; type: 'file' | 'youtube';
+interface StemOption {
+  id: string;
+  label: string;
+  group: string;
+  url: string;
 }
 
-// ─────────────────────────────────────────────
-// Constants
-// ─────────────────────────────────────────────
-const DEFAULT_SONGS: Song[] = [
-  { id: 'y1', title: 'Anugrako Inar',           artist: 'Adrian Dewan',        url: 'https://www.youtube.com/watch?v=BLJcYljOq-U', type: 'youtube' },
-  { id: 'y2', title: 'All I Want for Christmas', artist: 'Mariah Carey',        url: 'https://www.youtube.com/watch?v=aAkMkVFwAoo', type: 'youtube' },
-  { id: 'y3', title: 'Last Christmas',           artist: 'Wham!',               url: 'https://www.youtube.com/watch?v=KhqNTjbQ71A', type: 'youtube' },
-  { id: 'y4', title: 'Golden',                   artist: 'KPop Demon Hunters',  url: 'https://www.youtube.com/watch?v=yebNIHKAC4A', type: 'youtube' },
-  { id: 'y5', title: 'Dynamite',                 artist: 'BTS',                 url: 'https://www.youtube.com/watch?v=gdZLi9oWNZg', type: 'youtube' },
+const STEM_CATALOG: StemOption[] = [
+  { id: 'drum-kick', label: 'Drum Kick', group: 'Drums', url: '/tracks/drum-kick.mp3' },
+  { id: 'drum-snare', label: 'Drum Snare', group: 'Drums', url: '/tracks/drum-snare.mp3' },
+  { id: 'drum-hihath', label: 'Hi-Hat', group: 'Drums', url: '/tracks/drum-hihath.mp3' },
+  { id: 'drum-toms', label: 'Drum Toms', group: 'Drums', url: '/tracks/drum-toms.mp3' },
+  { id: 'guitar', label: 'Acoustic Guitar', group: 'Guitars', url: '/tracks/guitar.mp3' },
+  { id: 'electric-guitar', label: 'Electric Guitar', group: 'Guitars', url: '/tracks/electric-guitar.mp3' },
+  { id: 'main-vocal', label: 'Main Vocal', group: 'Vocals', url: '/tracks/main-vocal.mp3' },
+  { id: 'keyboard-1l', label: 'Keyboard 1L', group: 'Keys & Bass', url: '/tracks/keyboard-1l.mp3' },
+  { id: 'keyboard-2l', label: 'Keyboard 2L', group: 'Keys & Bass', url: '/tracks/keyboard-2l.mp3' },
+  { id: 'keyboard-2r', label: 'Keyboard 2R', group: 'Keys & Bass', url: '/tracks/keyboard-2r.mp3' },
+  { id: 'bass', label: 'Bass Guitar', group: 'Keys & Bass', url: '/tracks/bass.mp3' },
 ];
 
 const INITIAL_CHANNELS: ChannelData[] = [
-  { id: 1, name: 'Drums & Percussion', trim: 55, reverb: 20, pan: 0,   muted: false, solo: false, fader: 70, eq: { high: 65, midFreq: 50, midGain: 55, low: 60 }, comp: { attack: 40, release: 50, threshold: 45 } },
-  { id: 2, name: 'Guitar / Piano',     trim: 60, reverb: 35, pan: -15, muted: false, solo: false, fader: 75, eq: { high: 70, midFreq: 55, midGain: 50, low: 45 }, comp: { attack: 50, release: 55, threshold: 50 } },
-  { id: 3, name: 'Vocals',             trim: 65, reverb: 40, pan: 5,   muted: false, solo: false, fader: 80, eq: { high: 60, midFreq: 60, midGain: 65, low: 40 }, comp: { attack: 35, release: 45, threshold: 55 } },
-  { id: 4, name: 'Keys / Synth',       trim: 50, reverb: 25, pan: 20,  muted: false, solo: false, fader: 65, eq: { high: 55, midFreq: 45, midGain: 48, low: 50 }, comp: { attack: 55, release: 60, threshold: 48 } },
+  {
+    id: 1,
+    name: 'Drums & Percussion',
+    role: 'Rhythm Foundation',
+    accent: '#2563eb',
+    accentSoft: '#eff6ff',
+    stemId: 'drum-kick',
+    trim: 52,
+    reverb: 18,
+    pan: 0,
+    muted: false,
+    solo: false,
+    fader: 76,
+    eq: { high: 58, midFreq: 42, midGain: 48, low: 62 },
+    comp: { attack: 45, release: 45, threshold: 52 },
+  },
+  {
+    id: 2,
+    name: 'Guitar / Piano',
+    role: 'Harmonic Drive',
+    accent: '#0d9488',
+    accentSoft: '#f0fdfa',
+    stemId: 'guitar',
+    trim: 50,
+    reverb: 32,
+    pan: -18,
+    muted: false,
+    solo: false,
+    fader: 72,
+    eq: { high: 60, midFreq: 55, midGain: 52, low: 42 },
+    comp: { attack: 50, release: 52, threshold: 56 },
+  },
+  {
+    id: 3,
+    name: 'Vocals',
+    role: 'Lead Presence',
+    accent: '#d97706',
+    accentSoft: '#fffbeb',
+    stemId: 'main-vocal',
+    trim: 56,
+    reverb: 38,
+    pan: 0,
+    muted: false,
+    solo: false,
+    fader: 80,
+    eq: { high: 62, midFreq: 64, midGain: 60, low: 36 },
+    comp: { attack: 32, release: 46, threshold: 48 },
+  },
+  {
+    id: 4,
+    name: 'Keys & Bass',
+    role: 'Warmth & Space',
+    accent: '#7c3aed',
+    accentSoft: '#f5f3ff',
+    stemId: 'keyboard-1l',
+    trim: 50,
+    reverb: 28,
+    pan: 18,
+    muted: false,
+    solo: false,
+    fader: 70,
+    eq: { high: 54, midFreq: 46, midGain: 48, low: 56 },
+    comp: { attack: 55, release: 58, threshold: 54 },
+  },
 ];
 
 const HELP_INFO: Record<string, { title: string; desc: string }> = {
-  trim:      { title: 'Trim (Input Gain)',      desc: 'Sets the input sensitivity before signal enters the channel. Adjust so peaks are just below clipping — typically between 12 o\'clock and 3 o\'clock on a real console.' },
-  reverb:    { title: 'Reverb Send',            desc: 'Controls how much of this channel is sent to the reverb bus. Use sparingly for vocals; too much makes a mix sound washy and distant.' },
-  pan:       { title: 'Stereo Pan',             desc: 'Positions the channel in the left/right stereo field. Keep lead vocals at centre (12 o\'clock). Spread instruments to create width without extra volume.' },
-  mute:      { title: 'Mute',                   desc: 'Silences this channel completely. Always mute unused mics to prevent feedback and unwanted room noise during a service.' },
-  solo:      { title: 'Solo (PFL)',             desc: 'Pre-Fader Listen: routes this channel to your headphones only, without changing the main mix. Essential for checking if a mic is active and at the right level.' },
-  fader:     { title: 'Volume Fader',           desc: 'Your main mixing tool after Gain is set. Adjust faders for balance. Small moves — 2 to 3 dB — make a big difference at front-of-house.' },
-  eqHigh:    { title: 'EQ — High (Treble)',     desc: 'Boosts or cuts high frequencies (typically 8–12 kHz). A gentle boost adds air and presence to vocals. Cut if the mix sounds harsh or sibilant.' },
-  eqMidFreq: { title: 'EQ — Mid Frequency',     desc: 'Selects which midrange frequency to boost or cut. Sweeping this knob while boosting helps you find problem resonances — then cut them.' },
-  eqMidGain: { title: 'EQ — Mid Gain',          desc: 'Boosts or cuts the selected midrange frequency. Cut 250–400 Hz to remove boxiness; boost 2–4 kHz for vocal presence and intelligibility.' },
-  eqLow:     { title: 'EQ — Low (Bass)',        desc: 'Boosts or cuts low frequencies (typically 80–200 Hz). Cut for everything except kick drum and bass. Boosting adds warmth but quickly causes muddiness.' },
-  compAttack:    { title: 'Compressor — Attack',    desc: 'How fast the compressor clamps down after a signal exceeds the threshold. Slower attack lets the initial transient through — great for drums and guitars. Fast attack controls peaks on vocals.' },
-  compRelease:   { title: 'Compressor — Release',   desc: 'How quickly the compressor lets go after the signal drops below the threshold. Too fast causes "pumping"; too slow makes the mix sound strangled.' },
-  compThreshold: { title: 'Compressor — Threshold', desc: 'The level at which compression begins. Lower threshold = more compression. Start around –18 dBFS for vocals and adjust until gain reduction is 3–6 dB on peaks.' },
-  reverbSize: { title: 'Reverb Size',           desc: 'Sets the overall size of the reverb space — from a small room to a large hall. Larger rooms sound more natural but take longer to decay. Match to your actual room size.' },
-  masterReverb: { title: 'Master Reverb',       desc: 'Global wet/dry mix of the reverb effect across all channels. Keep this moderate — too much reverb reduces clarity and makes speech less intelligible.' },
+  trim: {
+    title: 'Trim (Input Gain)',
+    desc: 'Sets input sensitivity before EQ and compression. Aim for healthy signal around 0 dB without pushing the channel meter into red clipping.',
+  },
+  reverb: {
+    title: 'Reverb Send',
+    desc: 'Controls how much of this channel feeds the global reverb processor. Keep drums tight and add subtle space to vocals and guitars.',
+  },
+  pan: {
+    title: 'Stereo Pan',
+    desc: 'Places the instrument left or right across the stereo image. Keep kick, bass, and lead vocals centered while spreading guitars and keys.',
+  },
+  mute: {
+    title: 'Channel Mute',
+    desc: 'Silences the channel immediately without moving the fader. Essential for muting unused instruments between songs.',
+  },
+  solo: {
+    title: 'Solo (PFL)',
+    desc: 'Isolates one or more soloed channels so you can inspect tone, noise, or dynamics clearly without altering the saved balance.',
+  },
+  fader: {
+    title: 'Channel Fader',
+    desc: 'Adjusts the final channel balance in the mix. 0 dB sits at the 75% mark; small 2–3 dB adjustments create clear separation.',
+  },
+  eqHigh: {
+    title: 'EQ — High Shelf (8 kHz)',
+    desc: 'Adds air, shimmer, and articulation above 8 kHz, or tames harsh cymbals and vocal sibilance when turned down.',
+  },
+  eqMidFreq: {
+    title: 'EQ — Mid Frequency Sweep',
+    desc: 'Selects the center frequency from 250 Hz to 5 kHz. Sweep to locate boxy mud (300 Hz) or vocal clarity (2.5–3.5 kHz).',
+  },
+  eqMidGain: {
+    title: 'EQ — Mid Gain',
+    desc: 'Boosts or cuts the chosen mid frequency by up to ±12 dB. Cutting mud before boosting clarity yields a cleaner mix.',
+  },
+  eqLow: {
+    title: 'EQ — Low Shelf (120 Hz)',
+    desc: 'Shapes low-end weight around 120 Hz. Trim lows on vocals and acoustic guitar to leave room for kick drum and bass.',
+  },
+  compAttack: {
+    title: 'Compressor — Attack',
+    desc: 'Controls how fast compression engages after peaks cross threshold. Slower attack preserves drum punch; faster attack tames vocal spikes.',
+  },
+  compRelease: {
+    title: 'Compressor — Release',
+    desc: 'Sets how quickly gain returns to normal once signal drops below threshold. Match tempo so compression breathes smoothly.',
+  },
+  compThreshold: {
+    title: 'Compressor — Threshold',
+    desc: 'Sets the level where gain reduction starts. Lower values apply heavier compression; aim for 3–6 dB reduction on vocal peaks.',
+  },
+  reverbSize: {
+    title: 'Reverb Room Size',
+    desc: 'Adjusts virtual room decay from tight studio ambience (0.6 s) to expansive sanctuary hall (3.4 s).',
+  },
+  masterReverb: {
+    title: 'Master Reverb Return',
+    desc: 'Controls the global wet return level blended into the main stereo bus.',
+  },
+  master: {
+    title: 'Master Stereo Bus',
+    desc: 'Sums all 4 channels and global reverb into the main Left/Right output. Watch the stereo meters to keep peaks cleanly below 0 dBFS.',
+  },
 };
 
 // ─────────────────────────────────────────────
-// Helpers
+// Audio Mapping Helpers
 // ─────────────────────────────────────────────
-function getYouTubeVideoId(url: string): string | null {
-  const m = url.match(/(?:v=|youtu\.be\/|embed\/)([^&?/]{11})/);
-  return m ? m[1] : null;
-}
-function getYouTubeEmbedUrl(url: string): string {
-  const id = getYouTubeVideoId(url) || '';
-  return `https://www.youtube.com/embed/${id}?enablejsapi=1&controls=1&rel=0&modestbranding=1`;
-}
-async function fetchYouTubeTitle(url: string): Promise<{ title: string; author: string }> {
-  try {
-    const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`);
-    if (!res.ok) throw new Error();
-    const d = await res.json();
-    return { title: d.title || 'Untitled', author: d.author_name || '' };
-  } catch { return { title: 'YouTube Track', author: '' }; }
-}
+const faderToGain = (val: number) => {
+  if (val <= 0.5) return 0;
+  // Map 0..100 so 75 = 1.0 (0 dB), 100 = 2.0 (+6 dB)
+  const db = val <= 75 ? -48 + (val / 75) * 48 : ((val - 75) / 25) * 6;
+  return Math.pow(10, db / 20);
+};
+
+const faderToDbLabel = (val: number) => {
+  if (val <= 0.5) return '-∞ dB';
+  const db = val <= 75 ? -48 + (val / 75) * 48 : ((val - 75) / 25) * 6;
+  return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
+};
+
+const trimToDb = (val: number) => ((val - 50) / 50) * 18;
+const eqToDb = (val: number) => ((val - 50) / 50) * 12;
+const midFreqHz = (val: number) => 250 * Math.pow(20, val / 100); // 250 Hz .. 5000 Hz
+const compAttackSec = (val: number) => 0.001 + (val / 100) * 0.099; // 1 ms .. 100 ms
+const compReleaseSec = (val: number) => 0.04 + (val / 100) * 0.56; // 40 ms .. 600 ms
+const compThresholdDb = (val: number) => -48 + (val / 100) * 48; // -48 dB .. 0 dB
+const reverbDecaySec = (val: number) => 0.6 + (val / 100) * 2.8; // 0.6 s .. 3.4 s
+
+const formatTime = (sec: number) => {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+
+const createImpulseBuffer = (ctx: AudioContext, seconds: number) => {
+  const rate = ctx.sampleRate;
+  const length = Math.max(1, Math.floor(rate * seconds));
+  const impulse = ctx.createBuffer(2, length, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      const decay = Math.pow(1 - i / length, 2.6);
+      data[i] = (Math.random() * 2 - 1) * decay * 0.6;
+    }
+  }
+  return impulse;
+};
 
 // ─────────────────────────────────────────────
-// Knob Component — beautiful circular knob
+// Precision Rotary Knob
 // ─────────────────────────────────────────────
 interface KnobProps {
-  value: number; // 0-100
+  value: number;
+  defaultValue: number;
   onChange: (v: number) => void;
   size?: number;
-  color?: string;
+  color: string;
   label: string;
+  displayValue: string;
   onHelp?: () => void;
 }
-const Knob: React.FC<KnobProps> = ({ value, onChange, size = 48, color = '#3b82f6', label, onHelp }) => {
+
+const Knob: React.FC<KnobProps> = ({
+  value,
+  defaultValue,
+  onChange,
+  size = 42,
+  color,
+  label,
+  displayValue,
+  onHelp,
+}) => {
+  const uid = useId();
   const dragging = useRef(false);
-  const startY   = useRef(0);
+  const axisLock = useRef<'none' | 'x' | 'y'>('none');
+  const startX = useRef(0);
+  const startY = useRef(0);
   const startVal = useRef(0);
 
-  const angle = -145 + (value / 100) * 290; // -145° to +145°
+  const angle = -140 + (value / 100) * 280;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = size * 0.34;
+  const arcR = size * 0.43;
+
+  const toXY = (deg: number, radius: number) => {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
+  };
+
+  const trackStart = toXY(-140, arcR);
+  const trackEnd = toXY(140, arcR);
+  const valEnd = toXY(angle, arcR);
+  const pointerInner = toXY(angle, r * 0.25);
+  const pointerOuter = toXY(angle, r * 0.85);
+  const largeValArc = angle + 140 > 180 ? 1 : 0;
 
   const onPointerDown = (e: React.PointerEvent) => {
-    dragging.current = true; startY.current = e.clientY; startVal.current = value;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.preventDefault();
+    dragging.current = true;
+    startX.current = e.clientX;
+    startY.current = e.clientY;
+    startVal.current = value;
+    if (e.pointerType === 'mouse') {
+      axisLock.current = 'y';
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    } else {
+      // Allow native horizontal swipe (pan-x) until vertical drag intent is clear
+      axisLock.current = 'none';
+    }
   };
+
   const onPointerMove = (e: React.PointerEvent) => {
     if (!dragging.current) return;
-    const delta = (startY.current - e.clientY) * 0.8;
-    onChange(Math.min(100, Math.max(0, startVal.current + delta)));
+    if (axisLock.current === 'none') {
+      const dx = Math.abs(e.clientX - startX.current);
+      const dy = Math.abs(e.clientY - startY.current);
+      if (dx < 4 && dy < 4) return;
+      if (dx > dy) {
+        axisLock.current = 'x';
+        dragging.current = false;
+        return;
+      }
+      axisLock.current = 'y';
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failure on touch release
+      }
+    }
+    if (axisLock.current !== 'y') return;
+    const delta = (startY.current - e.clientY) * 0.65;
+    onChange(Math.round(Math.min(100, Math.max(0, startVal.current + delta))));
   };
-  const onPointerUp = () => { dragging.current = false; };
 
-  const cx = size / 2, cy = size / 2, r = size * 0.38;
-  const rad = (angle - 90) * (Math.PI / 180);
-  const dotX = cx + r * Math.cos(rad);
-  const dotY = cy + r * Math.sin(rad);
-
-  // Arc path for value indicator
-  const startAngle = (-145 - 90) * (Math.PI / 180);
-  const endAngle   = (angle - 90) * (Math.PI / 180);
-  const arcR = r + 3;
-  const x1 = cx + arcR * Math.cos(startAngle), y1 = cy + arcR * Math.sin(startAngle);
-  const x2 = cx + arcR * Math.cos(endAngle),   y2 = cy + arcR * Math.sin(endAngle);
-  const largeArc = (angle + 145) > 180 ? 1 : 0;
+  const endDrag = () => {
+    dragging.current = false;
+    axisLock.current = 'none';
+  };
 
   return (
     <div className="flex flex-col items-center gap-0.5 select-none">
-      <div className="relative"
-           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-           style={{ width: size, height: size, cursor: 'ns-resize', touchAction: 'none' }}>
-        <svg width={size} height={size}>
-          {/* Outer ring track */}
-          <circle cx={cx} cy={cy} r={arcR} fill="none" stroke="rgba(0,0,0,0.5)" strokeWidth="2" />
-          {/* Value arc */}
-          {value > 0 && (
-            <path d={`M ${x1} ${y1} A ${arcR} ${arcR} 0 ${largeArc} 1 ${x2} ${y2}`}
-                  fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" />
-          )}
-          {/* Knob body — outer shadow ring */}
-          <circle cx={cx} cy={cy} r={r} fill="url(#knobGrad)" />
-          {/* Gloss highlight */}
-          <ellipse cx={cx - r * 0.15} cy={cy - r * 0.3} rx={r * 0.4} ry={r * 0.22}
-                   fill="rgba(255,255,255,0.12)" />
-          {/* Indicator dot */}
-          <circle cx={dotX} cy={dotY} r={size * 0.045} fill={color}
-                  style={{ filter: `drop-shadow(0 0 3px ${color})` }} />
-          {/* Gradient def */}
+      <div
+        className="relative"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onDoubleClick={() => onChange(defaultValue)}
+        title={`${label}: ${displayValue} (Double-click to reset)`}
+        style={{ width: size, height: size, cursor: 'ns-resize', touchAction: 'pan-x' }}
+      >
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
           <defs>
-            <radialGradient id="knobGrad" cx="40%" cy="35%" r="65%">
-              <stop offset="0%" stopColor="#4a5568" />
-              <stop offset="50%" stopColor="#2d3748" />
-              <stop offset="100%" stopColor="#1a202c" />
-            </radialGradient>
+            <linearGradient id={`cap-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="55%" stopColor="#e2e8f0" />
+              <stop offset="100%" stopColor="#cbd5e1" />
+            </linearGradient>
           </defs>
+          {/* Background track arc */}
+          <path
+            d={`M ${trackStart.x} ${trackStart.y} A ${arcR} ${arcR} 0 1 1 ${trackEnd.x} ${trackEnd.y}`}
+            fill="none"
+            stroke="#e2e8f0"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
+          {/* Active arc */}
+          {value > 0.5 && (
+            <path
+              d={`M ${trackStart.x} ${trackStart.y} A ${arcR} ${arcR} 0 ${largeValArc} 1 ${valEnd.x} ${valEnd.y}`}
+              fill="none"
+              stroke={color}
+              strokeWidth="2.75"
+              strokeLinecap="round"
+            />
+          )}
+          {/* Machined knob bezel */}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill={`url(#cap-${uid})`}
+            stroke="#94a3b8"
+            strokeWidth="1"
+          />
+          {/* Indicator line */}
+          <line
+            x1={pointerInner.x}
+            y1={pointerInner.y}
+            x2={pointerOuter.x}
+            y2={pointerOuter.y}
+            stroke={color}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
         </svg>
       </div>
-      <div className="flex items-center gap-0.5">
-        <span className="text-[8px] text-gray-400 font-medium leading-none tracking-wide">{label}</span>
+      <div className="flex items-center gap-1 leading-none">
+        <span className="text-[10px] font-bold text-slate-600 tracking-tight">{label}</span>
         {onHelp && (
-          <button onPointerDown={e => { e.stopPropagation(); onHelp(); }}
-            className="w-3 h-3 rounded-full bg-orange-500 hover:bg-orange-400 flex items-center justify-center transition-colors shrink-0">
-            <HelpCircle size={7} className="text-white" />
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onHelp();
+            }}
+            aria-label={`Help for ${label}`}
+            className="w-3.5 h-3.5 rounded-full bg-amber-100 hover:bg-amber-500 text-amber-700 hover:text-white flex items-center justify-center transition-colors shrink-0"
+          >
+            <HelpCircle size={9} />
           </button>
         )}
+      </div>
+      <span className="text-[9px] font-mono font-semibold tabular-nums text-slate-500 leading-none">
+        {displayValue}
+      </span>
+    </div>
+  );
+};
+
+// ─────────────────────────────────────────────
+// Precision Vertical Fader
+// ─────────────────────────────────────────────
+interface FaderProps {
+  value: number;
+  defaultValue?: number;
+  onChange: (v: number) => void;
+  height?: number;
+  color: string;
+  label?: string;
+}
+
+const VertFader: React.FC<FaderProps> = ({
+  value,
+  defaultValue = 75,
+  onChange,
+  height = 148,
+  color,
+  label = 'Volume Fader',
+}) => {
+  const dragging = useRef(false);
+  const axisLock = useRef<'none' | 'x' | 'y'>('none');
+  const startX = useRef(0);
+  const startY = useRef(0);
+  const trackRef = useRef<HTMLDivElement>(null);
+
+  const updateFromPointer = (clientY: number) => {
+    if (!trackRef.current) return;
+    const rect = trackRef.current.getBoundingClientRect();
+    const usable = rect.height - 28;
+    const rel = rect.bottom - 14 - clientY;
+    const pct = Math.min(100, Math.max(0, (rel / usable) * 100));
+    onChange(Math.round(pct));
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    dragging.current = true;
+    startX.current = e.clientX;
+    startY.current = e.clientY;
+    if (e.pointerType === 'mouse') {
+      axisLock.current = 'y';
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      updateFromPointer(e.clientY);
+      e.preventDefault();
+    } else {
+      axisLock.current = 'none';
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!dragging.current) return;
+    if (axisLock.current === 'none') {
+      const dx = Math.abs(e.clientX - startX.current);
+      const dy = Math.abs(e.clientY - startY.current);
+      if (dx < 4 && dy < 4) return;
+      if (dx > dy) {
+        axisLock.current = 'x';
+        dragging.current = false;
+        return;
+      }
+      axisLock.current = 'y';
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failure
+      }
+    }
+    if (axisLock.current !== 'y') return;
+    updateFromPointer(e.clientY);
+  };
+
+  const endDrag = () => {
+    dragging.current = false;
+    axisLock.current = 'none';
+  };
+
+  const capBottom = (value / 100) * (height - 28);
+
+  return (
+    <div
+      ref={trackRef}
+      role="slider"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={value}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onDoubleClick={() => onChange(defaultValue)}
+      title="Drag fader (Double-click to reset to 0 dB)"
+      className="relative rounded-xl select-none cursor-ns-resize bg-slate-100 border border-slate-300/80 shadow-inner"
+      style={{ width: 32, height, touchAction: 'pan-x' }}
+    >
+      {/* Unity 0 dB tick highlight (75%) */}
+      <div
+        className="absolute left-0.5 right-0.5 h-0.5 rounded-full"
+        style={{ bottom: `${14 + 0.75 * (height - 28)}px`, backgroundColor: `${color}55` }}
+      />
+      {/* Scale ticks */}
+      {[0, 25, 50, 75, 100].map((pct) => (
+        <div
+          key={pct}
+          className="absolute left-1.5 right-1.5 h-px bg-slate-300/80 pointer-events-none"
+          style={{ bottom: `${14 + (pct / 100) * (height - 28)}px` }}
+        />
+      ))}
+      {/* Center slot */}
+      <div className="absolute left-1/2 top-3 bottom-3 w-1 -translate-x-1/2 rounded-full bg-slate-300/90 shadow-inner pointer-events-none" />
+      {/* Active fill from bottom */}
+      <div
+        className="absolute left-1/2 bottom-3 w-1 -translate-x-1/2 rounded-full pointer-events-none"
+        style={{ height: Math.max(0, capBottom), backgroundColor: `${color}80` }}
+      />
+      {/* Machined Silver Fader Cap */}
+      <div
+        className="absolute left-0.5 right-0.5 rounded-md pointer-events-none flex flex-col items-center justify-center gap-0.5 border border-slate-400/80"
+        style={{
+          bottom: capBottom,
+          height: 28,
+          background: 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 55%, #cbd5e1 100%)',
+          boxShadow: '0 2px 6px rgba(15,23,42,0.18), inset 0 1px 0 rgba(255,255,255,0.9)',
+        }}
+      >
+        <div className="w-4 h-px bg-slate-400/70" />
+        <div className="w-4 h-0.5 rounded-full" style={{ backgroundColor: color }} />
+        <div className="w-4 h-px bg-slate-400/70" />
       </div>
     </div>
   );
 };
 
 // ─────────────────────────────────────────────
-// Vertical Fader Component
+// Segmented LED Meter
 // ─────────────────────────────────────────────
-interface FaderProps {
-  value: number; onChange: (v: number) => void; height?: number; color?: string;
-}
-const VertFader: React.FC<FaderProps> = ({ value, onChange, height = 140, color = '#3b82f6' }) => {
-  const dragging = useRef(false);
-  const startY   = useRef(0);
-  const startVal = useRef(0);
-  const trackRef = useRef<HTMLDivElement>(null);
+const LevelMeter: React.FC<{ level: number; height?: number; width?: number }> = ({
+  level,
+  height = 148,
+  width = 8,
+}) => {
+  const clamped = Math.min(100, Math.max(0, level));
+  return (
+    <div
+      className="rounded-md bg-slate-900/90 border border-slate-300/70 p-0.5 flex flex-col-reverse overflow-hidden"
+      style={{ width, height }}
+    >
+      <div
+        className="w-full rounded-sm transition-[height] duration-75"
+        style={{
+          height: `${clamped}%`,
+          background:
+            clamped > 85
+              ? 'linear-gradient(to top, #10b981 0%, #f59e0b 68%, #ef4444 92%)'
+              : clamped > 60
+              ? 'linear-gradient(to top, #10b981 0%, #f59e0b 85%)'
+              : '#10b981',
+        }}
+      />
+    </div>
+  );
+};
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    dragging.current = true; startY.current = e.clientY; startVal.current = value;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    e.preventDefault();
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (!dragging.current || !trackRef.current) return;
-    const rect = trackRef.current.getBoundingClientRect();
-    const pct = 1 - (e.clientY - rect.top) / rect.height;
-    onChange(Math.min(100, Math.max(0, pct * 100)));
-  };
-  const onPointerUp = () => { dragging.current = false; };
+// ─────────────────────────────────────────────
+// Live Mini EQ Curve Visualizer
+// ─────────────────────────────────────────────
+const EQCurvePreview: React.FC<{
+  eq: ChannelData['eq'];
+  accent: string;
+}> = ({ eq, accent }) => {
+  const w = 156;
+  const h = 34;
+  const midY = h / 2;
+  const lowY = midY - ((eq.low - 50) / 50) * 11;
+  const midX = 36 + (eq.midFreq / 100) * 84;
+  const midPeakY = midY - ((eq.midGain - 50) / 50) * 12;
+  const highY = midY - ((eq.high - 50) / 50) * 11;
 
-  const capBottom = (value / 100) * (height - 28);
+  const path = `M 0 ${lowY.toFixed(1)} C 24 ${lowY.toFixed(1)}, ${(midX - 24).toFixed(1)} ${midPeakY.toFixed(
+    1
+  )}, ${midX.toFixed(1)} ${midPeakY.toFixed(1)} C ${(midX + 24).toFixed(1)} ${midPeakY.toFixed(1)}, ${
+    w - 24
+  } ${highY.toFixed(1)}, ${w} ${highY.toFixed(1)}`;
 
   return (
-    <div ref={trackRef} className="relative rounded-lg overflow-visible cursor-ns-resize"
-         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-         style={{ width: 22, height, cursor: 'ns-resize', touchAction: 'none', background: 'linear-gradient(to bottom, #0a0c10, #1a1d25)', border: '1px solid rgba(255,255,255,0.08)' }}>
-      {/* Track groove */}
-      <div className="absolute left-1/2 top-3 bottom-3 w-px -translate-x-1/2"
-           style={{ background: 'rgba(255,255,255,0.06)' }} />
-      {/* Tick marks */}
-      {[0,25,50,75,100].map(pct => (
-        <div key={pct} className="absolute left-1 right-1 h-px"
-             style={{ bottom: `${12 + pct * (height - 24) / 100}px`, background: 'rgba(255,255,255,0.08)' }} />
-      ))}
-      {/* Fader cap */}
-      <motion.div
-        animate={{ bottom: capBottom }}
-        transition={{ type: 'spring', stiffness: 400, damping: 35 }}
-        className="absolute left-0 right-0 rounded-md pointer-events-none flex flex-col items-center justify-center gap-0.5"
-        style={{ height: 28, background: 'linear-gradient(180deg, #64748b 0%, #334155 40%, #1e293b 100%)',
-                 boxShadow: '0 2px 8px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.25), inset 0 -1px 0 rgba(0,0,0,0.3)' }}>
-        {/* Grip lines */}
-        {[0,1,2].map(i => (
-          <div key={i} className="w-3 h-px rounded-full" style={{ background: i === 1 ? color : 'rgba(255,255,255,0.15)',
-               boxShadow: i === 1 ? `0 0 4px ${color}` : 'none' }} />
-        ))}
-      </motion.div>
-    </div>
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-8 rounded-lg bg-white border border-slate-200/80">
+      <line x1="0" y1={midY} x2={w} y2={midY} stroke="#e2e8f0" strokeWidth="1" strokeDasharray="2 2" />
+      <path d={path} fill="none" stroke={accent} strokeWidth="2" strokeLinecap="round" />
+      <circle cx={midX} cy={midPeakY} r="2.5" fill={accent} />
+    </svg>
   );
 };
 
 // ─────────────────────────────────────────────
 // Pan Slider
 // ─────────────────────────────────────────────
-const PanSlider: React.FC<{ value: number; onChange: (v: number) => void }> = ({ value, onChange }) => (
-  <div className="flex flex-col items-center gap-0.5">
-    <div className="flex items-center gap-1 w-full">
-      <span className="text-[7px] text-gray-500">L</span>
-      <div className="flex-1 relative h-1 rounded-full" style={{ background: 'rgba(0,0,0,0.5)' }}>
-        <div className="absolute top-1/2 left-1/2 w-px h-2 -translate-x-1/2 -translate-y-1/2 bg-gray-600" />
-        <div className="absolute top-0 h-full rounded-full bg-blue-500"
-             style={{ left: value < 0 ? `${50 + value / 2}%` : '50%', width: `${Math.abs(value) / 2}%` }} />
-        <input type="range" min="-100" max="100" value={value}
-               onChange={e => onChange(+e.target.value)}
-               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+const PanSlider: React.FC<{
+  value: number;
+  accent: string;
+  onChange: (v: number) => void;
+}> = ({ value, accent, onChange }) => {
+  const panLabel = value === 0 ? 'C' : `${Math.abs(value)}${value < 0 ? 'L' : 'R'}`;
+  return (
+    <div className="w-full space-y-1">
+      <div className="flex items-center justify-between text-[9px] font-bold text-slate-500">
+        <span>PAN</span>
+        <span className="font-mono tabular-nums" style={{ color: accent }}>
+          {panLabel}
+        </span>
       </div>
-      <span className="text-[7px] text-gray-500">R</span>
+      <div className="flex items-center gap-1.5">
+        <span className="text-[8px] font-bold text-slate-400">L</span>
+        <div
+          className="flex-1 relative h-2 rounded-full bg-slate-200 border border-slate-300/70"
+          onDoubleClick={() => onChange(0)}
+          title="Double-click to center pan"
+        >
+          <div className="absolute top-1/2 left-1/2 w-px h-3 -translate-x-1/2 -translate-y-1/2 bg-slate-400" />
+          <div
+            className="absolute top-0 h-full rounded-full"
+            style={{
+              backgroundColor: accent,
+              left: value < 0 ? `${50 + value / 2}%` : '50%',
+              width: `${Math.abs(value) / 2}%`,
+            }}
+          />
+          <input
+            type="range"
+            min="-100"
+            max="100"
+            value={value}
+            aria-label="Stereo Pan"
+            onChange={(e) => onChange(Number(e.target.value))}
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          />
+        </div>
+        <span className="text-[8px] font-bold text-slate-400">R</span>
+      </div>
     </div>
-    <span className="text-[7px] font-mono text-blue-400">
-      {value === 0 ? 'C' : `${Math.abs(value)}${value < 0 ? 'L' : 'R'}`}
-    </span>
-  </div>
-);
+  );
+};
+
+// ─────────────────────────────────────────────
+// Audio Nodes Per Channel
+// ─────────────────────────────────────────────
+interface ChannelNodes {
+  audio: HTMLAudioElement;
+  trimGain: GainNode;
+  eqLow: BiquadFilterNode;
+  eqMid: BiquadFilterNode;
+  eqHigh: BiquadFilterNode;
+  comp: DynamicsCompressorNode;
+  pan: StereoPannerNode;
+  channelGain: GainNode;
+  reverbSend: GainNode;
+  analyser: AnalyserNode;
+}
 
 // ─────────────────────────────────────────────
 // Main Component
 // ─────────────────────────────────────────────
-export const VirtualMixer = () => {
-  const [channels, setChannels]     = useState<ChannelData[]>(INITIAL_CHANNELS);
-  const [info, setInfo]             = useState<{ title: string; desc: string } | null>(null);
+export const VirtualMixer: React.FC = () => {
+  const [channels, setChannels] = useState<ChannelData[]>(INITIAL_CHANNELS);
   const [masterFader, setMasterFader] = useState(80);
-  const [masterReverb, setMasterReverb] = useState(30);
-  const [reverbSize, setReverbSize]    = useState(50);
-  const [masterMeter, setMasterMeter]  = useState(0);
-  const [isPlaying, setIsPlaying]    = useState(false);
-  const [isLoading, setIsLoading]    = useState(false);
-  const [songs, setSongs]            = useState<Song[]>(DEFAULT_SONGS);
-  const [currentSong, setCurrentSong] = useState<Song>(DEFAULT_SONGS[0]);
-  const [showPlaylist, setShowPlaylist] = useState(false);
-  const [ytInputUrl, setYtInputUrl]  = useState('');
-  const [ytLoading, setYtLoading]    = useState(false);
-  const [ytError, setYtError]        = useState('');
-  const [showAddYt, setShowAddYt]    = useState(false);
-  const [micActive, setMicActive]    = useState(false);
-  const [toneActive, setToneActive]  = useState(false);
-  const [audioReady, setAudioReady]  = useState(false);
+  const [masterReverb, setMasterReverb] = useState(28);
+  const [reverbSize, setReverbSize] = useState(48);
 
-  const audioCtxRef  = useRef<AudioContext | null>(null);
-  const audioElRef   = useRef<HTMLAudioElement | null>(null);
-  const gainRef      = useRef<GainNode | null>(null);
-  const analyserRef  = useRef<AnalyserNode | null>(null);
-  const hpfRef       = useRef<BiquadFilterNode | null>(null);
-  const panRef       = useRef<StereoPannerNode | null>(null);
-  const eqRefs       = useRef<any>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [toneActive, setToneActive] = useState(false);
+  const [micActive, setMicActive] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [info, setInfo] = useState<{ title: string; desc: string } | null>(null);
+
+  const [chMeters, setChMeters] = useState<number[]>([0, 0, 0, 0]);
+  const [chGr, setChGr] = useState<number[]>([0, 0, 0, 0]);
+  const [masterMeters, setMasterMeters] = useState<[number, number]>([0, 0]);
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const chNodesRef = useRef<ChannelNodes[]>([]);
+  const convolverRef = useRef<ConvolverNode | null>(null);
+  const reverbReturnRef = useRef<GainNode | null>(null);
+  const masterFaderRef = useRef<GainNode | null>(null);
+  const masterAnalyserLRef = useRef<AnalyserNode | null>(null);
+  const masterAnalyserRRef = useRef<AnalyserNode | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
-  const micSrcRef    = useRef<MediaStreamAudioSourceNode | null>(null);
-  const oscRef       = useRef<OscillatorNode | null>(null);
+  const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const oscRef = useRef<OscillatorNode | null>(null);
+  const customUrlsRef = useRef<string[]>([]);
+  const scrollDeckRef = useRef<HTMLDivElement | null>(null);
+  const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const scrubTrackRef = useRef<HTMLDivElement | null>(null);
+  const scrubbingRef = useRef(false);
 
-  const ch0 = channels[0]; // for Web Audio sync (selected channel concept simplified)
+  const [scrollState, setScrollState] = useState({
+    hasOverflow: false,
+    canLeft: false,
+    canRight: false,
+    thumbLeftPct: 0,
+    thumbWidthPct: 100,
+    activeStrip: 0,
+  });
 
-  // ── Init Web Audio ────────────────────────
-  const initAudio = useCallback(() => {
-    if (audioCtxRef.current) { audioCtxRef.current.state === 'suspended' && audioCtxRef.current.resume(); return; }
-    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+  const resolveStemUrl = (ch: ChannelData) => {
+    if (ch.customUrl) return ch.customUrl;
+    return STEM_CATALOG.find((s) => s.id === ch.stemId)?.url || STEM_CATALOG[0].url;
+  };
+
+  // Initialize complete 4-channel Web Audio DSP graph
+  const ensureAudioGraph = useCallback(() => {
+    if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+      return audioCtxRef.current;
+    }
+
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new Ctx();
-    const audio = new Audio(); audio.preload = 'auto'; audio.loop = true;
-    audio.addEventListener('playing', () => { setIsLoading(false); setIsPlaying(true); });
-    audio.addEventListener('pause',   () => setIsPlaying(false));
-    audio.addEventListener('waiting', () => setIsLoading(true));
-    audio.addEventListener('canplay', () => setIsLoading(false));
-    const src = ctx.createMediaElementSource(audio);
-    const hpf = ctx.createBiquadFilter(); hpf.type = 'highpass'; hpf.frequency.value = 80;
-    const eqL = ctx.createBiquadFilter(); eqL.type = 'lowshelf'; eqL.frequency.value = 100;
-    const eqML = ctx.createBiquadFilter(); eqML.type = 'peaking'; eqML.frequency.value = 400;
-    const eqMH = ctx.createBiquadFilter(); eqMH.type = 'peaking'; eqMH.frequency.value = 2500;
-    const eqH = ctx.createBiquadFilter(); eqH.type = 'highshelf'; eqH.frequency.value = 8000;
-    const pan = ctx.createStereoPanner();
-    const gain = ctx.createGain();
-    const analyser = ctx.createAnalyser(); analyser.fftSize = 64;
-    src.connect(hpf); hpf.connect(eqL); eqL.connect(eqML); eqML.connect(eqMH);
-    eqMH.connect(eqH); eqH.connect(pan); pan.connect(gain); gain.connect(analyser); analyser.connect(ctx.destination);
-    audioCtxRef.current = ctx; audioElRef.current = audio;
-    gainRef.current = gain; analyserRef.current = analyser;
-    hpfRef.current = hpf; panRef.current = pan;
-    eqRefs.current = { L: eqL, ML: eqML, MH: eqMH, H: eqH };
-    ctx.state === 'suspended' && ctx.resume();
-    setAudioReady(true);
-  }, []);
 
+    const masterFaderGain = ctx.createGain();
+    masterFaderGain.gain.value = faderToGain(masterFader);
+
+    const convolver = ctx.createConvolver();
+    convolver.buffer = createImpulseBuffer(ctx, reverbDecaySec(reverbSize));
+
+    const reverbReturn = ctx.createGain();
+    reverbReturn.gain.value = (masterReverb / 100) * 0.75;
+    convolver.connect(reverbReturn);
+    reverbReturn.connect(masterFaderGain);
+
+    const splitter = ctx.createChannelSplitter(2);
+    const analyserL = ctx.createAnalyser();
+    const analyserR = ctx.createAnalyser();
+    analyserL.fftSize = 128;
+    analyserR.fftSize = 128;
+
+    masterFaderGain.connect(splitter);
+    splitter.connect(analyserL, 0);
+    splitter.connect(analyserR, 1);
+    masterFaderGain.connect(ctx.destination);
+
+    const anySoloAtInit = channels.some((c) => c.solo);
+    const nodes: ChannelNodes[] = channels.map((ch) => {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.loop = true;
+      audio.src = resolveStemUrl(ch);
+
+      const src = ctx.createMediaElementSource(audio);
+      const trimGain = ctx.createGain();
+      trimGain.gain.value = Math.pow(10, trimToDb(ch.trim) / 20);
+
+      const eqLow = ctx.createBiquadFilter();
+      eqLow.type = 'lowshelf';
+      eqLow.frequency.value = 120;
+      eqLow.gain.value = eqToDb(ch.eq.low);
+
+      const eqMid = ctx.createBiquadFilter();
+      eqMid.type = 'peaking';
+      eqMid.Q.value = 1.2;
+      eqMid.frequency.value = midFreqHz(ch.eq.midFreq);
+      eqMid.gain.value = eqToDb(ch.eq.midGain);
+
+      const eqHigh = ctx.createBiquadFilter();
+      eqHigh.type = 'highshelf';
+      eqHigh.frequency.value = 8000;
+      eqHigh.gain.value = eqToDb(ch.eq.high);
+
+      const comp = ctx.createDynamicsCompressor();
+      comp.ratio.value = 4;
+      comp.knee.value = 6;
+      comp.attack.value = compAttackSec(ch.comp.attack);
+      comp.release.value = compReleaseSec(ch.comp.release);
+      comp.threshold.value = compThresholdDb(ch.comp.threshold);
+
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = ch.pan / 100;
+
+      const channelGain = ctx.createGain();
+      const isAudible = !ch.muted && (!anySoloAtInit || ch.solo);
+      channelGain.gain.value = isAudible ? faderToGain(ch.fader) : 0;
+
+      const reverbSend = ctx.createGain();
+      reverbSend.gain.value = (ch.reverb / 100) * 0.85;
+
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+
+      src.connect(trimGain);
+      trimGain.connect(eqLow);
+      eqLow.connect(eqMid);
+      eqMid.connect(eqHigh);
+      eqHigh.connect(comp);
+      comp.connect(pan);
+      pan.connect(channelGain);
+      channelGain.connect(analyser);
+      analyser.connect(masterFaderGain);
+
+      channelGain.connect(reverbSend);
+      reverbSend.connect(convolver);
+
+      return {
+        audio,
+        trimGain,
+        eqLow,
+        eqMid,
+        eqHigh,
+        comp,
+        pan,
+        channelGain,
+        reverbSend,
+        analyser,
+      };
+    });
+
+    audioCtxRef.current = ctx;
+    chNodesRef.current = nodes;
+    convolverRef.current = convolver;
+    reverbReturnRef.current = reverbReturn;
+    masterFaderRef.current = masterFaderGain;
+    masterAnalyserLRef.current = analyserL;
+    masterAnalyserRRef.current = analyserR;
+
+    return ctx;
+  }, [channels, masterFader, masterReverb, reverbSize]);
+
+  // Synchronize parameters in real time
   useEffect(() => {
-    const ctx = audioCtxRef.current; if (!ctx || ctx.state === 'closed') return;
+    const ctx = audioCtxRef.current;
+    if (!ctx || ctx.state === 'closed') return;
     const t = ctx.currentTime;
-    const g = ch0.muted ? 0 : Math.pow(10, (ch0.fader - 70) / 20) * Math.pow(10, (masterFader - 80) / 20);
-    gainRef.current?.gain.setTargetAtTime(g, t, 0.05);
-    panRef.current?.pan.setTargetAtTime(ch0.pan / 100, t, 0.05);
-    if (eqRefs.current) {
-      eqRefs.current.L.gain.setTargetAtTime((ch0.eq.low - 50) / 5, t, 0.05);
-      eqRefs.current.ML.gain.setTargetAtTime((ch0.eq.midGain - 50) / 5, t, 0.05);
-      eqRefs.current.MH.gain.setTargetAtTime((ch0.eq.midFreq - 50) / 5, t, 0.05);
-      eqRefs.current.H.gain.setTargetAtTime((ch0.eq.high - 50) / 5, t, 0.05);
+    const anySolo = channels.some((c) => c.solo);
+
+    channels.forEach((ch, idx) => {
+      const n = chNodesRef.current[idx];
+      if (!n) return;
+
+      const isAudible = !ch.muted && (!anySolo || ch.solo);
+      const gainVal = isAudible ? faderToGain(ch.fader) : 0;
+
+      n.trimGain.gain.setTargetAtTime(Math.pow(10, trimToDb(ch.trim) / 20), t, 0.03);
+      n.eqLow.gain.setTargetAtTime(eqToDb(ch.eq.low), t, 0.03);
+      n.eqMid.frequency.setTargetAtTime(midFreqHz(ch.eq.midFreq), t, 0.03);
+      n.eqMid.gain.setTargetAtTime(eqToDb(ch.eq.midGain), t, 0.03);
+      n.eqHigh.gain.setTargetAtTime(eqToDb(ch.eq.high), t, 0.03);
+
+      n.comp.attack.setTargetAtTime(compAttackSec(ch.comp.attack), t, 0.03);
+      n.comp.release.setTargetAtTime(compReleaseSec(ch.comp.release), t, 0.03);
+      n.comp.threshold.setTargetAtTime(compThresholdDb(ch.comp.threshold), t, 0.03);
+
+      n.pan.pan.setTargetAtTime(ch.pan / 100, t, 0.03);
+      n.channelGain.gain.setTargetAtTime(gainVal, t, 0.03);
+      n.reverbSend.gain.setTargetAtTime((ch.reverb / 100) * 0.85, t, 0.03);
+    });
+
+    masterFaderRef.current?.gain.setTargetAtTime(faderToGain(masterFader), t, 0.03);
+    reverbReturnRef.current?.gain.setTargetAtTime((masterReverb / 100) * 0.75, t, 0.03);
+  }, [channels, masterFader, masterReverb]);
+
+  // Regenerate reverb impulse when room size adjusts (debounced)
+  useEffect(() => {
+    const ctx = audioCtxRef.current;
+    const conv = convolverRef.current;
+    if (!ctx || !conv || ctx.state === 'closed') return;
+    const timer = window.setTimeout(() => {
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed' && convolverRef.current) {
+        convolverRef.current.buffer = createImpulseBuffer(audioCtxRef.current, reverbDecaySec(reverbSize));
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [reverbSize]);
+
+  // Real-time level meters & drift guard
+  useEffect(() => {
+    let rafId = 0;
+    const timeBuf = new Float32Array(128);
+
+    const readRmsPct = (analyser: AnalyserNode | null) => {
+      if (!analyser) return 0;
+      analyser.getFloatTimeDomainData(timeBuf);
+      let sumSq = 0;
+      for (let i = 0; i < timeBuf.length; i++) {
+        sumSq += timeBuf[i] * timeBuf[i];
+      }
+      const rms = Math.sqrt(sumSq / timeBuf.length);
+      if (rms < 0.0005) return 0;
+      const db = 20 * Math.log10(rms);
+      return Math.min(100, Math.max(0, ((db + 54) / 54) * 100));
+    };
+
+    const tick = () => {
+      const nodes = chNodesRef.current;
+      if (nodes.length === 4 && (isPlaying || micActive || toneActive)) {
+        setChMeters(nodes.map((n) => readRmsPct(n.analyser)));
+        setChGr(nodes.map((n) => Math.min(100, Math.max(0, Math.abs(n.comp.reduction) * 5))));
+        setMasterMeters([
+          readRmsPct(masterAnalyserLRef.current),
+          readRmsPct(masterAnalyserRRef.current),
+        ]);
+
+        if (isPlaying && nodes[0]) {
+          const refTime = nodes[0].audio.currentTime;
+          setElapsedSec(refTime);
+          for (let i = 1; i < nodes.length; i++) {
+            const a = nodes[i].audio;
+            if (!a.paused && Math.abs(a.currentTime - refTime) > 0.09) {
+              a.currentTime = refTime;
+            }
+          }
+        }
+      } else {
+        setChMeters((prev) => (prev.some((v) => v > 0.5) ? prev.map((v) => Math.max(0, v - 6)) : prev));
+        setChGr((prev) => (prev.some((v) => v > 0.5) ? prev.map((v) => Math.max(0, v - 8)) : prev));
+        setMasterMeters(([l, r]) =>
+          l > 0.5 || r > 0.5 ? [Math.max(0, l - 6), Math.max(0, r - 6)] : [0, 0]
+        );
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying, micActive, toneActive]);
+
+  // Clean up on unmount
+  useEffect(() => {
+    return () => {
+      chNodesRef.current.forEach((n) => n.audio.pause());
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      try {
+        oscRef.current?.stop();
+      } catch {
+        // Ignore stopped oscillator
+      }
+      audioCtxRef.current?.close().catch(() => {});
+      customUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, []);
+
+  // Transport Play / Stop
+  const togglePlay = async () => {
+    setStatusError(null);
+    const ctx = ensureAudioGraph();
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
     }
-  }, [ch0, masterFader]);
+
+    const nodes = chNodesRef.current;
+    if (isPlaying) {
+      nodes.forEach((n) => n.audio.pause());
+      setIsPlaying(false);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const targetTime = nodes[0]?.audio.currentTime || 0;
+      nodes.forEach((n) => {
+        if (Number.isFinite(targetTime) && n.audio.readyState >= 1) {
+          n.audio.currentTime = targetTime;
+        }
+      });
+      await Promise.all(nodes.map((n) => n.audio.play()));
+      setIsPlaying(true);
+    } catch {
+      setStatusError('Could not start audio playback. Click Play again or verify audio files.');
+      nodes.forEach((n) => n.audio.pause());
+      setIsPlaying(false);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // 1 kHz Sound Check Tone
+  const toggleSoundCheck = async () => {
+    setStatusError(null);
+    const ctx = ensureAudioGraph();
+    if (ctx.state === 'suspended') await ctx.resume();
+
+    if (toneActive) {
+      try {
+        oscRef.current?.stop();
+      } catch {
+        // Ignore
+      }
+      oscRef.current = null;
+      setToneActive(false);
+      return;
+    }
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.frequency.value = 1000;
+    g.gain.value = 0.08;
+    osc.connect(g);
+    g.connect(masterFaderRef.current || ctx.destination);
+    osc.start();
+    oscRef.current = osc;
+    setToneActive(true);
+    window.setTimeout(() => {
+      try {
+        osc.stop();
+      } catch {
+        // Ignore
+      }
+      oscRef.current = null;
+      setToneActive(false);
+    }, 900);
+  };
+
+  // Live Microphone Routing into Channel 3 (Vocals)
+  const toggleMic = async () => {
+    setStatusError(null);
+    if (micActive) {
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      micSourceRef.current?.disconnect();
+      micStreamRef.current = null;
+      micSourceRef.current = null;
+      setMicActive(false);
+      return;
+    }
+
+    try {
+      const ctx = ensureAudioGraph();
+      if (ctx.state === 'suspended') await ctx.resume();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const micSource = ctx.createMediaStreamSource(stream);
+      const vocalNode = chNodesRef.current[2];
+      if (vocalNode) {
+        micSource.connect(vocalNode.trimGain);
+      } else {
+        micSource.connect(masterFaderRef.current || ctx.destination);
+      }
+      micStreamRef.current = stream;
+      micSourceRef.current = micSource;
+      setMicActive(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Microphone permission denied';
+      setStatusError(`Microphone unavailable: ${msg}`);
+    }
+  };
+
+  // Top-bar MP3 Upload (loads into Channel 1 or selected target; user can also load per-channel)
+  const handleCustomUpload = async (channelIndex: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setStatusError(null);
+    const objectUrl = URL.createObjectURL(file);
+    customUrlsRef.current.push(objectUrl);
+    const cleanName = file.name.replace(/\.[^/.]+$/, '');
+
+    setChannels((prev) =>
+      prev.map((c, idx) =>
+        idx === channelIndex ? { ...c, customUrl: objectUrl, customName: cleanName } : c
+      )
+    );
+
+    const ctx = ensureAudioGraph();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const node = chNodesRef.current[channelIndex];
+    if (node) {
+      const wasPlaying = isPlaying;
+      node.audio.src = objectUrl;
+      node.audio.load();
+      if (wasPlaying) {
+        node.audio.currentTime = chNodesRef.current[0]?.audio.currentTime || 0;
+        node.audio.play().catch(() => {});
+      }
+    }
+  };
+
+  const handleStemChange = async (channelIndex: number, stemId: string) => {
+    const stem = STEM_CATALOG.find((s) => s.id === stemId);
+    if (!stem) return;
+
+    setChannels((prev) =>
+      prev.map((c, idx) =>
+        idx === channelIndex ? { ...c, stemId, customUrl: undefined, customName: undefined } : c
+      )
+    );
+
+    const node = chNodesRef.current[channelIndex];
+    if (node) {
+      const wasPlaying = isPlaying;
+      const syncPos = chNodesRef.current[0]?.audio.currentTime || 0;
+      node.audio.src = stem.url;
+      node.audio.load();
+      if (wasPlaying) {
+        node.audio.addEventListener(
+          'canplay',
+          () => {
+            node.audio.currentTime = syncPos;
+            node.audio.play().catch(() => {});
+          },
+          { once: true }
+        );
+      }
+    }
+  };
+
+  const updateCh = (id: number, patch: Partial<ChannelData>) => {
+    setChannels((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
+
+  const resetChannel = (id: number) => {
+    const def = INITIAL_CHANNELS.find((c) => c.id === id);
+    if (!def) return;
+    setChannels((prev) =>
+      prev.map((c) =>
+        c.id === id
+          ? {
+              ...def,
+              stemId: c.stemId,
+              customUrl: c.customUrl,
+              customName: c.customName,
+            }
+          : c
+      )
+    );
+  };
+
+  const resetAll = () => {
+    setChannels((prev) =>
+      INITIAL_CHANNELS.map((def, idx) => ({
+        ...def,
+        stemId: prev[idx]?.stemId || def.stemId,
+        customUrl: prev[idx]?.customUrl,
+        customName: prev[idx]?.customName,
+      }))
+    );
+    setMasterFader(80);
+    setMasterReverb(28);
+    setReverbSize(48);
+  };
+
+  const syncScrollMetrics = useCallback(() => {
+    const el = scrollDeckRef.current;
+    if (!el) return;
+    const { scrollLeft, scrollWidth, clientWidth } = el;
+    const maxScroll = Math.max(0, scrollWidth - clientWidth);
+    const hasOverflow = maxScroll > 6;
+    const thumbWidthPct = scrollWidth > 0 ? Math.min(100, (clientWidth / scrollWidth) * 100) : 100;
+    const thumbLeftPct =
+      maxScroll > 0 ? (scrollLeft / maxScroll) * (100 - thumbWidthPct) : 0;
+
+    // Identify which strip is closest to the viewport center
+    const center = scrollLeft + clientWidth / 2;
+    let closestIdx = 0;
+    let closestDist = Infinity;
+    stripRefs.current.forEach((node, idx) => {
+      if (!node) return;
+      const stripCenter = node.offsetLeft + node.offsetWidth / 2;
+      const dist = Math.abs(stripCenter - center);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestIdx = idx;
+      }
+    });
+
+    setScrollState({
+      hasOverflow,
+      canLeft: scrollLeft > 4,
+      canRight: scrollLeft < maxScroll - 4,
+      thumbLeftPct,
+      thumbWidthPct,
+      activeStrip: closestIdx,
+    });
+  }, []);
 
   useEffect(() => {
-    let raf: number;
-    const tick = () => {
-      if (isPlaying) {
-        if (currentSong.type === 'file' && analyserRef.current) {
-          const d = new Uint8Array(analyserRef.current.frequencyBinCount);
-          analyserRef.current.getByteFrequencyData(d);
-          setMasterMeter((d.reduce((a, b) => a + b, 0) / d.length / 255) * 100);
-        } else setMasterMeter(38 + Math.random() * 24 + (Math.random() > 0.87 ? 20 : 0));
-      } else setMasterMeter(p => Math.max(0, p - 5));
-      raf = requestAnimationFrame(tick);
+    const el = scrollDeckRef.current;
+    if (!el) return;
+    syncScrollMetrics();
+    const ro = new ResizeObserver(() => syncScrollMetrics());
+    ro.observe(el);
+    window.addEventListener('resize', syncScrollMetrics);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncScrollMetrics);
     };
-    tick(); return () => cancelAnimationFrame(raf);
-  }, [isPlaying, currentSong]);
+  }, [syncScrollMetrics]);
 
-  useEffect(() => () => {
-    audioElRef.current?.pause(); audioCtxRef.current?.close().catch(() => {});
-    micStreamRef.current?.getTracks().forEach(t => t.stop());
-  }, []);
-  useEffect(() => { const h = () => setInfo(null); window.addEventListener('pointerdown', h); return () => window.removeEventListener('pointerdown', h); }, []);
-
-  const togglePlay = async () => {
-    if (currentSong.type === 'youtube') { setIsPlaying(p => !p); return; }
-    initAudio();
-    const ctx = audioCtxRef.current; const audio = audioElRef.current;
-    if (!ctx || !audio) return;
-    if (isPlaying) { audio.pause(); return; }
-    if (ctx.state === 'suspended') await ctx.resume();
-    if (audio.src !== currentSong.url) { audio.src = currentSong.url; audio.load(); }
-    setIsLoading(true);
-    audio.play().catch(() => setIsLoading(false));
+  const scrollByStrip = (dir: -1 | 1) => {
+    const el = scrollDeckRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 232, behavior: 'smooth' });
   };
 
-  const selectSong = async (song: Song) => {
-    const was = isPlaying; audioElRef.current?.pause(); setIsPlaying(false); setCurrentSong(song); setShowPlaylist(false);
-    if (song.type === 'file') {
-      initAudio(); const audio = audioElRef.current; const ctx = audioCtxRef.current; if (!audio) return;
-      audio.src = song.url; audio.load();
-      if (was) { ctx?.state === 'suspended' && await ctx?.resume(); setIsLoading(true); audio.play().catch(() => setIsLoading(false)); }
-    }
+  const scrollToStrip = (index: number) => {
+    const el = scrollDeckRef.current;
+    const target = stripRefs.current[index];
+    if (!el || !target) return;
+    el.scrollTo({
+      left: Math.max(0, target.offsetLeft - 8),
+      behavior: 'smooth',
+    });
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; if (!file) return; initAudio();
-    const url = URL.createObjectURL(file);
-    const ns: Song = { id: 'f-' + Date.now(), title: file.name.replace(/\.\w+$/, ''), url, type: 'file' };
-    setCurrentSong(ns);
-    const audio = audioElRef.current;
-    if (audio) { audio.src = url; audio.load(); audioCtxRef.current?.resume(); audio.play().catch(() => {}); }
+  const scrubToClientX = (clientX: number) => {
+    const deck = scrollDeckRef.current;
+    const track = scrubTrackRef.current;
+    if (!deck || !track) return;
+    const rect = track.getBoundingClientRect();
+    const maxScroll = Math.max(0, deck.scrollWidth - deck.clientWidth);
+    if (rect.width <= 0 || maxScroll <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    deck.scrollLeft = ratio * maxScroll;
   };
 
-  const addYouTubeSong = async () => {
-    const url = ytInputUrl.trim(); if (!url) return;
-    const vid = getYouTubeVideoId(url);
-    if (!vid) { setYtError('Invalid YouTube URL'); return; }
-    if (songs.some(s => s.url.includes(vid))) { setYtError('Already in playlist'); return; }
-    setYtError(''); setYtLoading(true);
-    const { title, author } = await fetchYouTubeTitle(url);
-    setSongs(p => [...p, { id: 'yt-' + vid, title, artist: author, url: `https://www.youtube.com/watch?v=${vid}`, type: 'youtube' }]);
-    setYtInputUrl(''); setYtLoading(false); setShowAddYt(false);
-  };
+  const anySolo = channels.some((c) => c.solo);
 
-  const deleteSong = (id: string) => {
-    setSongs(p => { const n = p.filter(s => s.id !== id); if (currentSong.id === id && n.length) selectSong(n[0]); return n; });
-  };
-
-  const toggleSoundCheck = () => {
-    initAudio(); const ctx = audioCtxRef.current; if (!ctx) return; ctx.resume();
-    if (toneActive) { oscRef.current?.stop(); setToneActive(false); return; }
-    const osc = ctx.createOscillator(); const g = ctx.createGain();
-    osc.frequency.value = 1000; g.gain.value = 0.12;
-    osc.connect(g); g.connect(ctx.destination); osc.start();
-    oscRef.current = osc; setToneActive(true);
-    setTimeout(() => { osc.stop(); setToneActive(false); }, 800);
-  };
-
-  const toggleMic = async () => {
-    if (micActive) {
-      micStreamRef.current?.getTracks().forEach(t => t.stop()); micSrcRef.current?.disconnect();
-      micStreamRef.current = null; micSrcRef.current = null; setMicActive(false);
-    } else {
-      try {
-        initAudio(); await audioCtxRef.current?.resume();
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        micStreamRef.current = stream;
-        if (audioCtxRef.current && analyserRef.current) {
-          const s = audioCtxRef.current.createMediaStreamSource(stream);
-          s.connect(analyserRef.current); micSrcRef.current = s;
-        }
-        setMicActive(true);
-      } catch (err: any) { alert(`Mic error: ${err.message}`); }
-    }
-  };
-
-  const updateCh = (id: number, u: Partial<ChannelData>) =>
-    setChannels(p => p.map(c => c.id === id ? { ...c, ...u } : c));
-  const resetCh  = (id: number) =>
-    setChannels(p => p.map(c => c.id === id ? { ...INITIAL_CHANNELS.find(ic => ic.id === id)! } : c));
-
-  const showHelp = (e: React.MouseEvent, key: string) => {
-    e.stopPropagation();
-    setInfo(HELP_INFO[key] || { title: key, desc: '' });
-  };
-
-  // ─────────────────────────────────────────
-  // Render helpers
-  // ─────────────────────────────────────────
-  const BLUE  = '#3b8ef5';
-  const ORANGE = '#f97316';
-
-  // Channel strip
-  const ChannelStrip = ({ ch }: { ch: ChannelData }) => (
-    <div className="flex shrink-0"
-         style={{ width: 200, background: 'linear-gradient(180deg, #1e2230 0%, #181b26 100%)',
-                  borderRight: '1px solid rgba(255,255,255,0.06)' }}>
-
-      {/* ── LEFT SECTION: Trim / Reverb / Pan / Mute / Solo / Fader ── */}
-      <div className="flex flex-col items-center gap-2 px-2 pt-3 pb-2" style={{ width: 68, borderRight: '1px solid rgba(255,255,255,0.05)' }}>
-        <Knob value={ch.trim} onChange={v => updateCh(ch.id, { trim: v })} size={40} color={BLUE} label="Trim"
-              onHelp={() => setInfo(HELP_INFO.trim)} />
-        <Knob value={ch.reverb} onChange={v => updateCh(ch.id, { reverb: v })} size={40} color={BLUE} label="Reverb"
-              onHelp={() => setInfo(HELP_INFO.reverb)} />
-        <PanSlider value={ch.pan} onChange={v => updateCh(ch.id, { pan: v })} />
-
-        {/* Mute */}
-        <button onClick={() => updateCh(ch.id, { muted: !ch.muted })}
-          className="w-full rounded-lg text-[9px] font-black uppercase tracking-wider transition-all py-1.5"
-          style={{ background: ch.muted ? '#dc2626' : 'linear-gradient(180deg,#2d3748,#1a202c)',
-                   color: ch.muted ? 'white' : '#94a3b8',
-                   border: ch.muted ? '1px solid #f87171' : '1px solid rgba(255,255,255,0.1)',
-                   boxShadow: ch.muted ? '0 0 12px rgba(220,38,38,0.4)' : 'inset 0 1px 0 rgba(255,255,255,0.05)' }}>
-          mute
-        </button>
-
-        {/* Solo */}
-        <button onClick={() => updateCh(ch.id, { solo: !ch.solo })}
-          className="w-full rounded-lg text-[9px] font-black uppercase tracking-wider transition-all py-1.5"
-          style={{ background: ch.solo ? 'linear-gradient(180deg,#64748b,#475569)' : 'linear-gradient(180deg,#374151,#1f2937)',
-                   color: ch.solo ? 'white' : '#94a3b8',
-                   border: ch.solo ? '1px solid #94a3b8' : '1px solid rgba(255,255,255,0.08)',
-                   boxShadow: ch.solo ? '0 0 8px rgba(148,163,184,0.3)' : 'inset 0 1px 0 rgba(255,255,255,0.05)' }}>
-          solo
-        </button>
-
-        {/* Fader */}
-        <VertFader value={ch.fader} onChange={v => updateCh(ch.id, { fader: v })} height={130} color={BLUE} />
-      </div>
-
-      {/* ── MIDDLE SECTION: EQ Knobs ── */}
-      <div className="flex flex-col items-center gap-2.5 px-2 pt-3 pb-2" style={{ width: 72, borderRight: '1px solid rgba(255,255,255,0.05)' }}>
-        <Knob value={ch.eq.high} onChange={v => updateCh(ch.id, { eq: { ...ch.eq, high: v } })} size={44} color={BLUE} label="High" onHelp={() => setInfo(HELP_INFO.eqHigh)} />
-        <Knob value={ch.eq.midFreq} onChange={v => updateCh(ch.id, { eq: { ...ch.eq, midFreq: v } })} size={52} color={BLUE} label="Mid Freq" onHelp={() => setInfo(HELP_INFO.eqMidFreq)} />
-        <Knob value={ch.eq.midGain} onChange={v => updateCh(ch.id, { eq: { ...ch.eq, midGain: v } })} size={44} color={BLUE} label="Mid Gain" onHelp={() => setInfo(HELP_INFO.eqMidGain)} />
-        <Knob value={ch.eq.low} onChange={v => updateCh(ch.id, { eq: { ...ch.eq, low: v } })} size={52} color={BLUE} label="Low" onHelp={() => setInfo(HELP_INFO.eqLow)} />
-        <div className="text-[8px] text-gray-500 font-bold uppercase tracking-widest mt-auto">EQ</div>
-      </div>
-
-      {/* ── RIGHT SECTION: Compressor ── */}
-      <div className="flex flex-col items-center gap-2.5 px-2 pt-3 pb-2" style={{ flex: 1 }}>
-        <Knob value={ch.comp.attack} onChange={v => updateCh(ch.id, { comp: { ...ch.comp, attack: v } })} size={40} color={BLUE} label="Attack" onHelp={() => setInfo(HELP_INFO.compAttack)} />
-        <Knob value={ch.comp.release} onChange={v => updateCh(ch.id, { comp: { ...ch.comp, release: v } })} size={40} color={BLUE} label="Release" onHelp={() => setInfo(HELP_INFO.compRelease)} />
-        <Knob value={ch.comp.threshold} onChange={v => updateCh(ch.id, { comp: { ...ch.comp, threshold: v } })} size={44} color={BLUE} label="Threshold" onHelp={() => setInfo(HELP_INFO.compThreshold)} />
-        <div className="text-[7px] text-gray-600 font-bold uppercase tracking-widest mt-auto">COMPRESSOR</div>
-      </div>
-
-      {/* ── BOTTOM: Channel name label (scrap-paper style) + help button ── */}
-    </div>
-  );
-
-  // ─────────────────────────────────────────
-  // FULL RENDER
-  // ─────────────────────────────────────────
   return (
-    <div className="flex flex-col h-full min-h-screen overflow-hidden"
-         style={{ background: '#13151e', fontFamily: "'Inter', system-ui, sans-serif" }}>
-
+    <section
+      aria-label="4-Channel Practice Console"
+      className="w-full min-w-0 rounded-[1.75rem] bg-white border border-slate-200/90 shadow-[0_20px_60px_-15px_rgba(15,23,42,0.08)] overflow-hidden"
+    >
       {/* ══════════════════════════════════════
-          TOP BAR
+          CONSOLE HEADER & TRANSPORT BAR
       ══════════════════════════════════════ */}
-      <div className="shrink-0 flex items-center gap-3 px-4 py-2 border-b"
-           style={{ background: 'linear-gradient(180deg, #1e2230 0%, #181b26 100%)', borderColor: 'rgba(255,255,255,0.06)' }}>
-
-        {/* Logo */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center"
-               style={{ background: 'rgba(59,142,245,0.1)', border: '1px solid rgba(59,142,245,0.3)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 bg-gradient-to-b from-slate-50 to-white border-b border-slate-200/80">
+        {/* Console Brand */}
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-sm shadow-blue-600/20">
             <Logo size={22} />
           </div>
           <div>
-            <div className="text-[12px] font-black uppercase tracking-widest text-white">
-              Sound <span style={{ color: BLUE }}>Shepherd</span>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-black tracking-tight text-slate-900">
+                Sound Shepherd <span className="text-blue-600">Console</span>
+              </h2>
+              <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md tabular-nums">
+                4-CH + MAIN
+              </span>
             </div>
-            <div className="text-[7px] font-bold uppercase tracking-[0.2em] text-gray-500">Training Console</div>
+            <p className="text-[11px] font-medium text-slate-500">
+              Synchronized multi-track rehearsal desk with live EQ, dynamics &amp; reverb
+            </p>
           </div>
         </div>
 
-        <div className="flex-1" />
+        {/* Transport & Utility Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Playhead Timer */}
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200/80 font-mono text-xs font-bold tabular-nums text-slate-700">
+            <span
+              className={`w-2 h-2 rounded-full ${isPlaying ? 'bg-emerald-500' : 'bg-slate-400'}`}
+            />
+            <span>{formatTime(elapsedSec)}</span>
+          </div>
 
-        {/* Transport controls */}
-        <div className="flex items-center gap-2">
-          {/* Play/Stop */}
-          <button onClick={togglePlay} disabled={isLoading}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-[9px] font-black uppercase text-white transition-all"
-            style={{ background: isLoading ? '#374151' : isPlaying ? '#ea580c' : BLUE,
-                     boxShadow: isPlaying ? '0 0 16px rgba(234,88,12,0.4)' : `0 0 16px rgba(59,142,245,0.3)` }}>
-            {isLoading ? <Activity size={13} className="animate-spin" /> : isPlaying ? <Square size={13} fill="white" /> : <Play size={13} fill="white" />}
-            <span>{isLoading ? 'Loading' : isPlaying ? 'Stop' : 'Play'}</span>
+          {/* Play / Stop */}
+          <button
+            type="button"
+            onClick={togglePlay}
+            disabled={isLoading}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider text-white transition-all shadow-sm cursor-pointer ${
+              isLoading
+                ? 'bg-slate-400 cursor-wait'
+                : isPlaying
+                ? 'bg-orange-600 hover:bg-orange-500 shadow-orange-500/25'
+                : 'bg-blue-600 hover:bg-blue-500 shadow-blue-600/25'
+            }`}
+          >
+            {isPlaying ? <Square size={13} fill="white" /> : <Play size={13} fill="white" />}
+            <span>{isLoading ? 'Loading' : isPlaying ? 'Stop' : 'Play Stems'}</span>
           </button>
 
-          {/* Check */}
-          <button onClick={toggleSoundCheck}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase transition-all"
-            style={{ background: toneActive ? '#16a34a' : '#1e2230', color: toneActive ? 'white' : '#94a3b8',
-                     border: '1px solid rgba(255,255,255,0.08)', boxShadow: toneActive ? '0 0 12px rgba(22,163,74,0.4)' : 'none' }}>
-            <Volume2 size={12} /> Check
+          {/* 1 kHz Check */}
+          <button
+            type="button"
+            onClick={toggleSoundCheck}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              toneActive
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            title="Play 1 kHz reference tone"
+          >
+            <Volume2 size={14} />
+            <span>Check</span>
           </button>
 
-          {/* Mic */}
-          <button onClick={toggleMic}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase transition-all"
-            style={{ background: micActive ? '#dc2626' : '#1e2230', color: micActive ? 'white' : '#94a3b8',
-                     border: '1px solid rgba(255,255,255,0.08)', boxShadow: micActive ? '0 0 12px rgba(220,38,38,0.4)' : 'none' }}>
-            {micActive ? <MicOff size={12} /> : <Mic size={12} />}
-            <span className="hidden sm:inline">{micActive ? 'Mic On' : 'Mic'}</span>
+          {/* Mic Live */}
+          <button
+            type="button"
+            onClick={toggleMic}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              micActive
+                ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            title="Route live microphone into Channel 3 (Vocals)"
+          >
+            {micActive ? <MicOff size={14} /> : <Mic size={14} />}
+            <span>{micActive ? 'Mic Live' : 'Mic'}</span>
           </button>
 
-          {/* Upload */}
-          <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase cursor-pointer transition-all"
-                 style={{ background: '#1e2230', color: '#94a3b8', border: '1px solid rgba(255,255,255,0.08)' }}>
-            <input type="file" accept="audio/*" className="hidden" onChange={handleFileUpload} />
-            <Music size={12} /><span className="hidden sm:inline">Upload</span>
+          {/* Upload Audio to Ch 1 or Mix */}
+          <label
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-all cursor-pointer"
+            title="Load a custom MP3 or WAV file into Channel 1"
+          >
+            <input
+              type="file"
+              accept="audio/*"
+              className="hidden"
+              onChange={(e) => handleCustomUpload(0, e)}
+            />
+            <Upload size={14} />
+            <span>Upload MP3</span>
           </label>
 
-          <div className="w-px h-6 mx-1" style={{ background: 'rgba(255,255,255,0.08)' }} />
+          {/* Reset Console */}
+          <button
+            type="button"
+            onClick={resetAll}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition-all cursor-pointer"
+            title="Reset all faders, EQs, and compressors"
+          >
+            <RotateCcw size={14} />
+            <span className="hidden md:inline">Reset</span>
+          </button>
+        </div>
+      </div>
 
-          {/* Playlist picker */}
-          <div className="relative">
-            <button onClick={() => setShowPlaylist(p => !p)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-left"
-              style={{ background: '#1e2230', border: '1px solid rgba(255,255,255,0.08)' }}>
-              <Music size={12} style={{ color: isPlaying ? BLUE : '#64748b' }} />
-              <div>
-                <div className="text-[7px] text-gray-500 uppercase font-bold tracking-widest leading-none">Now Playing</div>
-                <div className="text-[10px] font-black text-white max-w-[130px] truncate uppercase">{currentSong.title}</div>
-              </div>
-              <ChevronDown size={11} className={`text-gray-500 transition-transform ${showPlaylist ? 'rotate-180' : ''}`} />
+      {/* Inline Status Warning Banner (replaces window.alert) */}
+      <AnimatePresence>
+        {statusError && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden bg-rose-50 border-b border-rose-200 px-5 py-2.5 flex items-center justify-between gap-3 text-xs font-semibold text-rose-700"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle size={15} className="shrink-0" />
+              <span>{statusError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusError(null)}
+              className="text-rose-500 hover:text-rose-800 cursor-pointer"
+              aria-label="Dismiss error"
+            >
+              <X size={15} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ══════════════════════════════════════
+          HORIZONTAL STRIP NAVIGATOR (Visible when scrolling is available)
+      ══════════════════════════════════════ */}
+      {scrollState.hasOverflow && (
+        <div className="px-3 sm:px-5 py-2 bg-slate-50 border-b border-slate-200/90 space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => scrollByStrip(-1)}
+              disabled={!scrollState.canLeft}
+              aria-label="Scroll mixer left"
+              className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-xs transition-colors cursor-pointer"
+            >
+              <ChevronLeft size={16} />
             </button>
 
-            <AnimatePresence>
-              {showPlaylist && (
-                <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
-                  className="absolute top-full mt-1 right-0 z-50 overflow-hidden rounded-xl"
-                  style={{ width: 320, background: '#1e2230', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 20px 60px rgba(0,0,0,0.6)' }}>
-                  <div className="flex items-center justify-between px-3 py-2 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-                    <span className="text-[9px] font-black uppercase text-gray-400 tracking-widest">Playlist</span>
-                    <button onClick={() => setShowAddYt(p => !p)}
-                      className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-[8px] font-black uppercase text-white"
-                      style={{ background: BLUE }}>
-                      <Plus size={10} /> Add YouTube
-                    </button>
-                  </div>
-                  <AnimatePresence>
-                    {showAddYt && (
-                      <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden">
-                        <div className="p-2 space-y-1 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-                          <div className="flex gap-1.5">
-                            <input type="text" value={ytInputUrl} autoFocus placeholder="Paste YouTube URL..."
-                              onChange={e => { setYtInputUrl(e.target.value); setYtError(''); }}
-                              onKeyDown={e => e.key === 'Enter' && addYouTubeSong()}
-                              className="flex-1 rounded-lg px-2.5 py-1.5 text-[10px] text-white outline-none"
-                              style={{ background: '#0d0f14', border: '1px solid rgba(255,255,255,0.1)' }} />
-                            <button onClick={addYouTubeSong} disabled={ytLoading || !ytInputUrl.trim()}
-                              className="px-3 py-1.5 rounded-lg text-[9px] font-black uppercase text-white"
-                              style={{ background: BLUE }}>
-                              {ytLoading ? '…' : 'Add'}
-                            </button>
-                          </div>
-                          {ytError && <p className="text-[8px] text-red-400">{ytError}</p>}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                  <div className="max-h-64 overflow-y-auto">
-                    {songs.map(s => (
-                      <div key={s.id} className="flex items-center gap-2 px-2 py-2 group border-b last:border-0 transition-all"
-                           style={{ borderColor: 'rgba(255,255,255,0.04)', background: currentSong.id === s.id ? 'rgba(59,142,245,0.08)' : 'transparent' }}>
-                        <button onClick={() => selectSong(s)} className="flex-1 flex items-center gap-2.5 min-w-0 text-left">
-                          <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                               style={{ background: currentSong.id === s.id ? BLUE : '#2d3748' }}>
-                            {currentSong.id === s.id && isPlaying ? <Activity size={12} className="animate-pulse text-white" /> : <Music size={12} className="text-gray-400" />}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[10px] font-black uppercase truncate" style={{ color: currentSong.id === s.id ? BLUE : 'white' }}>{s.title}</div>
-                            <div className="flex items-center gap-1">
-                              <span className="text-[7px] font-bold px-1 rounded border"
-                                    style={{ color: s.type === 'youtube' ? '#f87171' : '#4ade80', borderColor: s.type === 'youtube' ? '#7f1d1d' : '#14532d' }}>
-                                {s.type === 'youtube' ? 'YT' : 'MP3'}
-                              </span>
-                              <span className="text-[7px] text-gray-500 truncate">{s.artist}</span>
-                            </div>
-                          </div>
-                        </button>
-                        <button onClick={() => deleteSong(s.id)}
-                          className="opacity-0 group-hover:opacity-100 w-6 h-6 rounded-md flex items-center justify-center text-gray-600 hover:text-red-400 transition-all">
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="px-3 py-2 text-center text-[7px] text-gray-600 font-bold uppercase border-t" style={{ borderColor: 'rgba(255,255,255,0.04)' }}>
-                    YT = video only · Upload MP3 for full console control
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {channels.map((ch, idx) => {
+                const isActive = scrollState.activeStrip === idx;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => scrollToStrip(idx)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider whitespace-nowrap border transition-all cursor-pointer shrink-0 ${
+                      isActive
+                        ? 'text-white shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                    style={
+                      isActive
+                        ? { backgroundColor: ch.accent, borderColor: ch.accent }
+                        : undefined
+                    }
+                  >
+                    CH {ch.id} · {ch.name.split(' ')[0]}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => scrollToStrip(4)}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider whitespace-nowrap border transition-all cursor-pointer shrink-0 ${
+                  scrollState.activeStrip === 4
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                Master
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => scrollByStrip(1)}
+              disabled={!scrollState.canRight}
+              aria-label="Scroll mixer right"
+              className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-xs transition-colors cursor-pointer"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
+          {/* Interactive Scrubbable Scroll Indicator Track */}
+          <div className="flex items-center gap-2">
+            <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-slate-400 shrink-0">
+              Slide
+            </span>
+            <div
+              ref={scrubTrackRef}
+              onPointerDown={(e) => {
+                scrubbingRef.current = true;
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                scrubToClientX(e.clientX);
+              }}
+              onPointerMove={(e) => {
+                if (!scrubbingRef.current) return;
+                scrubToClientX(e.clientX);
+              }}
+              onPointerUp={() => {
+                scrubbingRef.current = false;
+              }}
+              onPointerCancel={() => {
+                scrubbingRef.current = false;
+              }}
+              role="scrollbar"
+              aria-label="Mixer horizontal scroll position"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(scrollState.thumbLeftPct)}
+              className="flex-1 relative h-3 rounded-full bg-slate-200/90 border border-slate-300/70 cursor-ew-resize touch-none overflow-hidden"
+            >
+              <div
+                className="absolute top-0.5 bottom-0.5 rounded-full bg-blue-600 shadow-xs transition-[left] duration-75"
+                style={{
+                  left: `${scrollState.thumbLeftPct}%`,
+                  width: `${scrollState.thumbWidthPct}%`,
+                }}
+              />
+            </div>
+            <span className="text-[9px] font-mono font-bold text-slate-500 shrink-0 tabular-nums">
+              {scrollState.activeStrip === 4 ? 'MAIN' : `CH 0${scrollState.activeStrip + 1}`}/5
+            </span>
           </div>
         </div>
-      </div>
+      )}
 
       {/* ══════════════════════════════════════
-          STAGE MONITOR (YouTube / waveform)
+          4-CHANNEL + MASTER CONSOLE DECK
       ══════════════════════════════════════ */}
-      <div className="shrink-0 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)', background: '#0d0f14' }}>
-        <div className="aspect-video" style={{ maxHeight: 180 }}>
-          {currentSong.type === 'youtube' ? (
-            <div className="relative w-full h-full">
-              <iframe key={currentSong.id} src={getYouTubeEmbedUrl(currentSong.url)}
-                className="w-full h-full" allow="autoplay; encrypted-media" allowFullScreen title={currentSong.title} />
-              <div className="absolute bottom-0 inset-x-0 text-center py-1 pointer-events-none"
-                   style={{ background: 'rgba(0,0,0,0.7)' }}>
-                <span className="text-[8px] font-bold uppercase tracking-widest" style={{ color: BLUE }}>
-                  ▶ Press Play inside the video
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center gap-2" style={{ background: '#0a0c10' }}>
-              <Waves size={28} style={{ color: isPlaying ? BLUE : '#1e2230' }} />
-              <span className="text-[8px] font-black uppercase tracking-widest text-gray-600">
-                {isPlaying ? 'Audio Playing' : 'Audio Only Mode'}
-              </span>
-              {isPlaying && (
-                <div className="flex gap-0.5 items-end h-6">
-                  {[...Array(16)].map((_, i) => (
-                    <motion.div key={i}
-                      animate={{ height: [`${10 + Math.random() * 90}%`, `${10 + Math.random() * 90}%`] }}
-                      transition={{ duration: 0.2 + Math.random() * 0.3, repeat: Infinity, repeatType: 'reverse' }}
-                      className="w-1 rounded-full" style={{ height: '10%', background: BLUE, opacity: 0.6 }} />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+      <div className="relative">
+        {/* Left & Right Off-Screen Edge Indicators */}
+        {scrollState.hasOverflow && scrollState.canLeft && (
+          <div className="pointer-events-none absolute inset-y-0 left-0 w-5 z-10 bg-gradient-to-r from-slate-900/10 to-transparent" />
+        )}
+        {scrollState.hasOverflow && scrollState.canRight && (
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-6 z-10 bg-gradient-to-l from-slate-900/12 to-transparent" />
+        )}
 
-      {/* ══════════════════════════════════════
-          MIXER — horizontal scroll
-      ══════════════════════════════════════ */}
-      <div className="flex-1 overflow-hidden flex">
-        <div className="flex-1 overflow-x-auto overflow-y-hidden"
-             style={{ WebkitOverflowScrolling: 'touch', scrollbarWidth: 'thin', scrollbarColor: '#334155 transparent' }}>
-          <div className="flex h-full" style={{ minWidth: 'max-content' }}>
+        <div
+          ref={scrollDeckRef}
+          onScroll={syncScrollMetrics}
+          className="w-full overflow-x-auto mixer-scrollbar bg-slate-100/70 snap-x snap-proximity"
+        >
+          <div className="grid grid-cols-[repeat(4,minmax(224px,1fr))_196px] min-w-[1092px] divide-x divide-slate-200/90">
+            {/* 4 INPUT CHANNELS */}
+            {channels.map((ch, idx) => {
+              const activeStemLabel =
+                ch.customName ||
+                STEM_CATALOG.find((s) => s.id === ch.stemId)?.label ||
+                'Audio Stem';
+              const isDimmedBySolo = anySolo && !ch.solo;
 
-            {/* Channel Strips */}
-            {channels.map(ch => (
-              <div key={ch.id} className="flex flex-col shrink-0" style={{ width: 200 }}>
+              return (
+                <div
+                  key={ch.id}
+                  ref={(el) => {
+                    stripRefs.current[idx] = el;
+                  }}
+                  className="snap-start flex flex-col bg-gradient-to-b from-white via-slate-50/60 to-slate-100/60"
+                >
+                {/* Top Color Rail */}
+                <div className="h-1.5 w-full" style={{ backgroundColor: ch.accent }} />
 
-                {/* Strip body */}
-                <div className="flex flex-1"
-                     style={{ background: 'linear-gradient(180deg, #1c1f2b 0%, #161820 100%)',
-                              borderRight: '1px solid rgba(255,255,255,0.06)' }}>
-
-                  {/* LEFT: Trim / Reverb / Pan / Mute / Solo / Fader */}
-                  <div className="flex flex-col items-center gap-2 pt-3 pb-2 px-2"
-                       style={{ width: 68, borderRight: '1px solid rgba(255,255,255,0.05)' }}>
-                    <Knob value={ch.trim} onChange={v => updateCh(ch.id, { trim: v })} size={40} color={BLUE} label="Trim"
-                          onHelp={() => setInfo(HELP_INFO.trim)} />
-                    <Knob value={ch.reverb} onChange={v => updateCh(ch.id, { reverb: v })} size={40} color={BLUE} label="Reverb"
-                          onHelp={() => setInfo(HELP_INFO.reverb)} />
-                    <PanSlider value={ch.pan} onChange={v => updateCh(ch.id, { pan: v })} />
-                    <button onClick={() => updateCh(ch.id, { muted: !ch.muted })}
-                      className="w-full rounded-lg py-1 text-[9px] font-black uppercase tracking-wide transition-all"
-                      style={{ background: ch.muted ? '#dc2626' : 'linear-gradient(180deg,#2d3748,#1a202c)',
-                               color: ch.muted ? 'white' : '#64748b',
-                               border: `1px solid ${ch.muted ? '#f87171' : 'rgba(255,255,255,0.08)'}`,
-                               boxShadow: ch.muted ? '0 0 10px rgba(220,38,38,0.35)' : 'none' }}>
-                      mute
-                    </button>
-                    <button onClick={() => updateCh(ch.id, { solo: !ch.solo })}
-                      className="w-full rounded-lg py-1 text-[9px] font-black uppercase tracking-wide transition-all"
-                      style={{ background: ch.solo ? 'linear-gradient(180deg,#64748b,#475569)' : 'linear-gradient(180deg,#374151,#1f2937)',
-                               color: ch.solo ? 'white' : '#64748b',
-                               border: `1px solid ${ch.solo ? '#94a3b8' : 'rgba(255,255,255,0.08)'}` }}>
-                      solo
-                    </button>
-                    <VertFader value={ch.fader} onChange={v => updateCh(ch.id, { fader: v })} height={120} color={BLUE} />
+                {/* 1. Channel Header & Stem Selector */}
+                <div className="px-3 py-2.5 border-b border-slate-200/80 bg-white space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span
+                      className="text-[10px] font-mono font-black tracking-wider px-1.5 py-0.5 rounded"
+                      style={{ color: ch.accent, backgroundColor: ch.accentSoft }}
+                    >
+                      CH 0{ch.id}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <label
+                        className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
+                        title={`Upload custom audio to Channel ${ch.id}`}
+                      >
+                        <input
+                          type="file"
+                          accept="audio/*"
+                          className="hidden"
+                          onChange={(e) => handleCustomUpload(idx, e)}
+                        />
+                        <Upload size={12} />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => resetChannel(ch.id)}
+                        className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
+                        title={`Reset Channel ${ch.id}`}
+                      >
+                        <RotateCcw size={12} />
+                      </button>
+                    </div>
                   </div>
 
-                  {/* MIDDLE: EQ */}
-                  <div className="flex flex-col items-center gap-2 pt-3 pb-1 px-1.5"
-                       style={{ width: 74, borderRight: '1px solid rgba(255,255,255,0.05)' }}>
-                    <Knob value={ch.eq.high} onChange={v => updateCh(ch.id, { eq: { ...ch.eq, high: v } })} size={44} color={BLUE} label="High" onHelp={() => setInfo(HELP_INFO.eqHigh)} />
-                    <Knob value={ch.eq.midFreq} onChange={v => updateCh(ch.id, { eq: { ...ch.eq, midFreq: v } })} size={52} color={BLUE} label="Mid Freq" onHelp={() => setInfo(HELP_INFO.eqMidFreq)} />
-                    <Knob value={ch.eq.midGain} onChange={v => updateCh(ch.id, { eq: { ...ch.eq, midGain: v } })} size={44} color={BLUE} label="Mid Gain" onHelp={() => setInfo(HELP_INFO.eqMidGain)} />
-                    <Knob value={ch.eq.low} onChange={v => updateCh(ch.id, { eq: { ...ch.eq, low: v } })} size={52} color={BLUE} label="Low" onHelp={() => setInfo(HELP_INFO.eqLow)} />
-                    <div className="text-[7px] font-bold uppercase tracking-widest text-gray-600 mt-auto pt-1">EQ</div>
-                  </div>
-
-                  {/* RIGHT: Compressor */}
-                  <div className="flex flex-col items-center gap-2.5 pt-3 pb-1 px-1.5" style={{ flex: 1 }}>
-                    <Knob value={ch.comp.attack} onChange={v => updateCh(ch.id, { comp: { ...ch.comp, attack: v } })} size={40} color={BLUE} label="Attack" onHelp={() => setInfo(HELP_INFO.compAttack)} />
-                    <Knob value={ch.comp.release} onChange={v => updateCh(ch.id, { comp: { ...ch.comp, release: v } })} size={40} color={BLUE} label="Release" onHelp={() => setInfo(HELP_INFO.compRelease)} />
-                    <Knob value={ch.comp.threshold} onChange={v => updateCh(ch.id, { comp: { ...ch.comp, threshold: v } })} size={44} color={BLUE} label="Threshold" onHelp={() => setInfo(HELP_INFO.compThreshold)} />
-                    <div className="text-[6px] font-bold uppercase tracking-widest text-gray-700 mt-auto pt-1">COMPRESSOR</div>
-                  </div>
+                  <select
+                    aria-label={`Select audio stem for Channel ${ch.id}`}
+                    value={ch.customUrl ? '__custom__' : ch.stemId}
+                    onChange={(e) => {
+                      if (e.target.value !== '__custom__') {
+                        handleStemChange(idx, e.target.value);
+                      }
+                    }}
+                    className="w-full text-[11px] font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 outline-none focus:border-blue-500 cursor-pointer"
+                  >
+                    {ch.customUrl && (
+                      <option value="__custom__">Custom: {ch.customName}</option>
+                    )}
+                    {STEM_CATALOG.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.group}: {s.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                {/* Channel name label — scrap-paper style */}
-                <div className="relative shrink-0 flex items-center justify-between px-2 py-1.5"
-                     style={{ height: 52, background: 'linear-gradient(135deg, #c9a96e 0%, #b8965a 40%, #a07d45 100%)',
-                              borderTop: '1px solid rgba(255,255,255,0.1)', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
-                  {/* Paper texture overlay */}
-                  <div className="absolute inset-0 opacity-20"
-                       style={{ backgroundImage: 'repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px)' }} />
-                  {/* Fader position indicator (blue strip at bottom like original) */}
-                  <div className="absolute bottom-0 left-2 right-8 h-3 rounded-t-sm overflow-hidden"
-                       style={{ background: 'rgba(0,0,0,0.2)' }}>
-                    <div className="h-full rounded-t-sm transition-all"
-                         style={{ width: `${ch.fader}%`, background: 'linear-gradient(90deg, #3b82f6, #60a5fa)',
-                                  boxShadow: '0 0 8px rgba(59,130,246,0.5)' }} />
+                {/* 2. Input Trim, Reverb Send & Stereo Pan */}
+                <div className="px-3 py-3 border-b border-slate-200/80 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2 justify-items-center">
+                    <Knob
+                      value={ch.trim}
+                      defaultValue={50}
+                      onChange={(v) => updateCh(ch.id, { trim: v })}
+                      size={40}
+                      color={ch.accent}
+                      label="Trim"
+                      displayValue={`${trimToDb(ch.trim) > 0 ? '+' : ''}${trimToDb(ch.trim).toFixed(1)} dB`}
+                      onHelp={() => setInfo(HELP_INFO.trim)}
+                    />
+                    <Knob
+                      value={ch.reverb}
+                      defaultValue={25}
+                      onChange={(v) => updateCh(ch.id, { reverb: v })}
+                      size={40}
+                      color={ch.accent}
+                      label="Reverb"
+                      displayValue={`${ch.reverb}%`}
+                      onHelp={() => setInfo(HELP_INFO.reverb)}
+                    />
                   </div>
-                  <span className="relative text-[10px] font-black text-amber-900 italic tracking-tight leading-tight" style={{ textShadow: '0 1px 0 rgba(255,255,255,0.3)' }}>
-                    {ch.name}
-                  </span>
-                  {/* Orange help button */}
-                  <button onClick={() => setInfo({ title: ch.name, desc: `Channel ${ch.id}. Use the knobs above to shape this channel's sound. Click any ? button for detailed guidance.` })}
-                    className="relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all hover:scale-110"
-                    style={{ background: 'radial-gradient(circle at 35% 35%, #fb923c, #ea580c)',
-                             boxShadow: '0 2px 8px rgba(234,88,12,0.5), inset 0 1px 0 rgba(255,255,255,0.3)' }}>
-                    <HelpCircle size={14} className="text-white" />
+                  <PanSlider
+                    value={ch.pan}
+                    accent={ch.accent}
+                    onChange={(v) => updateCh(ch.id, { pan: v })}
+                  />
+                </div>
+
+                {/* 3. Parametric 4-Control EQ Section */}
+                <div className="px-3 py-2.5 border-b border-slate-200/80 bg-slate-50/70 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                      <Sliders size={11} style={{ color: ch.accent }} />
+                      Equalizer
+                    </span>
+                    <span className="text-[9px] font-mono text-slate-400">±12 dB</span>
+                  </div>
+
+                  <EQCurvePreview eq={ch.eq} accent={ch.accent} />
+
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-2 justify-items-center pt-0.5">
+                    <Knob
+                      value={ch.eq.high}
+                      defaultValue={50}
+                      onChange={(v) => updateCh(ch.id, { eq: { ...ch.eq, high: v } })}
+                      size={38}
+                      color={ch.accent}
+                      label="High"
+                      displayValue={`${eqToDb(ch.eq.high) > 0 ? '+' : ''}${eqToDb(ch.eq.high).toFixed(1)} dB`}
+                      onHelp={() => setInfo(HELP_INFO.eqHigh)}
+                    />
+                    <Knob
+                      value={ch.eq.midFreq}
+                      defaultValue={50}
+                      onChange={(v) => updateCh(ch.id, { eq: { ...ch.eq, midFreq: v } })}
+                      size={38}
+                      color={ch.accent}
+                      label="Mid Freq"
+                      displayValue={
+                        midFreqHz(ch.eq.midFreq) >= 1000
+                          ? `${(midFreqHz(ch.eq.midFreq) / 1000).toFixed(1)}k`
+                          : `${Math.round(midFreqHz(ch.eq.midFreq))}`
+                      }
+                      onHelp={() => setInfo(HELP_INFO.eqMidFreq)}
+                    />
+                    <Knob
+                      value={ch.eq.midGain}
+                      defaultValue={50}
+                      onChange={(v) => updateCh(ch.id, { eq: { ...ch.eq, midGain: v } })}
+                      size={38}
+                      color={ch.accent}
+                      label="Mid Gain"
+                      displayValue={`${eqToDb(ch.eq.midGain) > 0 ? '+' : ''}${eqToDb(ch.eq.midGain).toFixed(1)} dB`}
+                      onHelp={() => setInfo(HELP_INFO.eqMidGain)}
+                    />
+                    <Knob
+                      value={ch.eq.low}
+                      defaultValue={50}
+                      onChange={(v) => updateCh(ch.id, { eq: { ...ch.eq, low: v } })}
+                      size={38}
+                      color={ch.accent}
+                      label="Low"
+                      displayValue={`${eqToDb(ch.eq.low) > 0 ? '+' : ''}${eqToDb(ch.eq.low).toFixed(1)} dB`}
+                      onHelp={() => setInfo(HELP_INFO.eqLow)}
+                    />
+                  </div>
+                </div>
+
+                {/* 4. Dynamics Compressor Section */}
+                <div className="px-3 py-2.5 border-b border-slate-200/80 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      Compressor
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[9px] font-mono font-bold text-slate-400">GR</span>
+                      <div className="w-12 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                        <div
+                          className="h-full bg-amber-500 transition-[width] duration-75"
+                          style={{ width: `${chGr[idx]}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1 justify-items-center">
+                    <Knob
+                      value={ch.comp.attack}
+                      defaultValue={45}
+                      onChange={(v) => updateCh(ch.id, { comp: { ...ch.comp, attack: v } })}
+                      size={34}
+                      color={ch.accent}
+                      label="Atk"
+                      displayValue={`${Math.round(compAttackSec(ch.comp.attack) * 1000)}ms`}
+                      onHelp={() => setInfo(HELP_INFO.compAttack)}
+                    />
+                    <Knob
+                      value={ch.comp.release}
+                      defaultValue={50}
+                      onChange={(v) => updateCh(ch.id, { comp: { ...ch.comp, release: v } })}
+                      size={34}
+                      color={ch.accent}
+                      label="Rel"
+                      displayValue={`${Math.round(compReleaseSec(ch.comp.release) * 1000)}ms`}
+                      onHelp={() => setInfo(HELP_INFO.compRelease)}
+                    />
+                    <Knob
+                      value={ch.comp.threshold}
+                      defaultValue={55}
+                      onChange={(v) => updateCh(ch.id, { comp: { ...ch.comp, threshold: v } })}
+                      size={34}
+                      color={ch.accent}
+                      label="Thresh"
+                      displayValue={`${Math.round(compThresholdDb(ch.comp.threshold))}dB`}
+                      onHelp={() => setInfo(HELP_INFO.compThreshold)}
+                    />
+                  </div>
+                </div>
+
+                {/* 5. Output Deck: Mute, Solo, Precision Fader & Meter */}
+                <div className="px-3 py-3 flex flex-col items-center gap-3 bg-gradient-to-b from-slate-50/40 to-slate-100/80">
+                  <div className="grid grid-cols-2 gap-1.5 w-full">
+                    <button
+                      type="button"
+                      onClick={() => updateCh(ch.id, { muted: !ch.muted })}
+                      className={`py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                        ch.muted
+                          ? 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-500/30'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Mute
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateCh(ch.id, { solo: !ch.solo })}
+                      className={`py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                        ch.solo
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-500/30'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Solo
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-center gap-3">
+                    <div className="flex flex-col justify-between h-[148px] text-[8px] font-mono text-slate-400 text-right select-none py-1">
+                      <span>+6</span>
+                      <span>0</span>
+                      <span>-12</span>
+                      <span>-24</span>
+                      <span>-∞</span>
+                    </div>
+                    <VertFader
+                      value={ch.fader}
+                      defaultValue={75}
+                      onChange={(v) => updateCh(ch.id, { fader: v })}
+                      height={148}
+                      color={ch.accent}
+                      label={`${ch.name} fader`}
+                    />
+                    <LevelMeter
+                      level={ch.muted || isDimmedBySolo ? 0 : chMeters[idx]}
+                      height={148}
+                      width={10}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between w-full px-1">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                      {ch.muted ? 'MUTED' : isDimmedBySolo ? 'INACTIVE' : 'LEVEL'}
+                    </span>
+                    <span
+                      className="text-[11px] font-mono font-bold tabular-nums"
+                      style={{ color: ch.muted ? '#e11d48' : '#334155' }}
+                    >
+                      {faderToDbLabel(ch.fader)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 6. Integrated Scribble Strip Nameplate (Flush bottom, zero gap) */}
+                <div
+                  className="px-3 py-2.5 border-t border-amber-200/80 bg-gradient-to-b from-amber-50 to-amber-100/70 flex items-center justify-between gap-2"
+                  style={{ borderBottom: `3px solid ${ch.accent}` }}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-900 truncate leading-tight">
+                      {ch.name}
+                    </div>
+                    <div className="text-[10px] font-semibold text-amber-900/70 truncate">
+                      {activeStemLabel}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInfo({
+                        title: `CH 0${ch.id} — ${ch.name}`,
+                        desc: `${ch.role}. Currently playing "${activeStemLabel}". Adjust Trim, EQ, Compressor, Pan, and Fader above to balance this instrument cleanly.`,
+                      })
+                    }
+                    aria-label={`Channel ${ch.id} guide`}
+                    className="w-7 h-7 rounded-full bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-sm transition-colors cursor-pointer"
+                  >
+                    <HelpCircle size={14} />
                   </button>
                 </div>
               </div>
-            ))}
+            );
+          })}
 
-            {/* ── MASTER STRIP ── */}
-            <div className="flex flex-col shrink-0" style={{ width: 120 }}>
-              <div className="flex-1 flex flex-col items-center gap-3 pt-3 pb-2 px-3"
-                   style={{ background: 'linear-gradient(180deg, #1c1f2b 0%, #161820 100%)',
-                            borderLeft: '1px solid rgba(255,255,255,0.08)' }}>
-                {/* Master close (X) button — orange like original */}
-                <button className="w-9 h-9 rounded-full flex items-center justify-center self-end transition-all hover:scale-110"
-                        style={{ background: 'radial-gradient(circle at 35% 35%, #fb923c, #ea580c)',
-                                 boxShadow: '0 2px 10px rgba(234,88,12,0.4), inset 0 1px 0 rgba(255,255,255,0.3)' }}>
-                  <X size={16} className="text-white font-black" />
+          {/* ══════════════════════════════════════
+              MASTER BUS STRIP (Aligned Edge-to-Edge)
+          ══════════════════════════════════════ */}
+          <div
+            ref={(el) => {
+              stripRefs.current[4] = el;
+            }}
+            className="snap-start flex flex-col bg-gradient-to-b from-slate-50 via-white to-slate-100"
+          >
+            {/* Top Master Color Rail */}
+            <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 to-indigo-600" />
+
+            {/* 1. Master Header */}
+            <div className="px-3 py-2.5 border-b border-slate-200/80 bg-white space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono font-black tracking-wider px-1.5 py-0.5 rounded bg-slate-900 text-white">
+                  MAIN L/R
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInfo(HELP_INFO.master)}
+                  aria-label="Master bus help"
+                  className="p-1 rounded-md text-amber-600 hover:bg-amber-50 cursor-pointer transition-colors"
+                >
+                  <HelpCircle size={14} />
                 </button>
+              </div>
+              <div className="text-[11px] font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-center">
+                Stereo Master Bus
+              </div>
+            </div>
 
-                {/* Brain/help icon like original */}
-                <button onClick={() => setInfo({ title: 'Master Section', desc: 'Controls the global reverb and overall output level. Reverb Size sets the space; Reverb sets the wet/dry mix. Master fader controls final output gain.' })}
-                  className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:scale-110"
-                  style={{ background: 'radial-gradient(circle at 35% 35%, #fb923c, #ea580c)',
-                           boxShadow: '0 2px 10px rgba(234,88,12,0.4), inset 0 1px 0 rgba(255,255,255,0.3)' }}>
-                  <HelpCircle size={16} className="text-white" />
-                </button>
+            {/* 2. Global Reverb Processor */}
+            <div className="px-3 py-3 border-b border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                  <Sparkles size={11} className="text-indigo-600" />
+                  Master FX
+                </span>
+                <span className="text-[9px] font-mono text-slate-400">HALL</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1 justify-items-center">
+                <Knob
+                  value={reverbSize}
+                  defaultValue={48}
+                  onChange={setReverbSize}
+                  size={40}
+                  color="#4f46e5"
+                  label="Size"
+                  displayValue={`${reverbDecaySec(reverbSize).toFixed(1)}s`}
+                  onHelp={() => setInfo(HELP_INFO.reverbSize)}
+                />
+                <Knob
+                  value={masterReverb}
+                  defaultValue={28}
+                  onChange={setMasterReverb}
+                  size={40}
+                  color="#4f46e5"
+                  label="Return"
+                  displayValue={`${masterReverb}%`}
+                  onHelp={() => setInfo(HELP_INFO.masterReverb)}
+                />
+              </div>
+            </div>
 
-                {/* Reverb Size knob */}
-                <Knob value={reverbSize} onChange={setReverbSize} size={44} color={BLUE} label="Reverb Size"
-                      onHelp={() => setInfo(HELP_INFO.reverbSize)} />
+            {/* 3. Mix Monitor & Solo Indicator */}
+            <div className="px-3 py-3 border-b border-slate-200/80 bg-slate-50/70 space-y-2 flex-1 flex flex-col justify-center">
+              <div className="rounded-xl bg-white border border-slate-200/90 p-2.5 space-y-2">
+                <div className="flex items-center justify-between text-[10px] font-bold text-slate-500">
+                  <span>BUS STATUS</span>
+                  <span
+                    className={`font-mono font-black ${
+                      anySolo
+                        ? 'text-amber-600'
+                        : isPlaying
+                        ? 'text-emerald-600'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {anySolo ? 'SOLO PFL' : isPlaying ? 'ACTIVE' : 'READY'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 pt-1 border-t border-slate-100">
+                  <span>L Peak</span>
+                  <span className="font-bold tabular-nums">{Math.round(masterMeters[0])}%</span>
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-600">
+                  <span>R Peak</span>
+                  <span className="font-bold tabular-nums">{Math.round(masterMeters[1])}%</span>
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-500 leading-snug text-center px-1">
+                Tip: Double-click any knob or fader to reset to neutral.
+              </p>
+            </div>
 
-                {/* Master Reverb knob */}
-                <Knob value={masterReverb} onChange={setMasterReverb} size={44} color={BLUE} label="Reverb"
-                      onHelp={() => setInfo(HELP_INFO.masterReverb)} />
+            {/* 4. Master Fader & Dual Stereo VU Meter */}
+            <div className="px-3 py-3 flex flex-col items-center gap-3 bg-gradient-to-b from-slate-50/40 to-slate-100/80">
+              <div className="w-full py-1.5 rounded-lg bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest text-center">
+                Main Mix
+              </div>
 
-                {/* Master button — blue like original */}
-                <button className="w-full py-1.5 rounded-lg text-[9px] font-black uppercase text-white transition-all"
-                        style={{ background: `linear-gradient(180deg, ${BLUE}, #1d4ed8)`,
-                                 border: '1px solid rgba(59,130,246,0.4)',
-                                 boxShadow: `0 0 12px rgba(59,142,245,0.3)` }}>
-                  Master
-                </button>
-
-                {/* Master fader + dual VU meter */}
-                <div className="flex gap-2 items-end flex-1 w-full justify-center pb-1">
-                  <VertFader value={masterFader} onChange={setMasterFader} height={120} color="#ef4444" />
-                  {/* VU Meter */}
-                  <div className="flex gap-0.5" style={{ height: 120 }}>
-                    {[1, 0.92].map((scale, i) => (
-                      <div key={i} className="w-2 rounded-sm overflow-hidden" style={{ background: '#0a0c10', border: '1px solid rgba(255,255,255,0.06)' }}>
-                        <div className="w-full h-full flex flex-col-reverse">
-                          <motion.div animate={{ height: `${masterMeter * scale}%` }} transition={{ duration: 0.08 }}
-                            className="w-full rounded-sm"
-                            style={{ background: masterMeter > 85 ? '#ef4444' : masterMeter > 65 ? '#eab308' : '#22c55e',
-                                     boxShadow: masterMeter > 0 ? `0 0 4px ${masterMeter > 85 ? '#ef4444' : '#22c55e'}` : 'none' }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+              <div className="flex items-center justify-center gap-2.5">
+                <div className="flex flex-col justify-between h-[148px] text-[8px] font-mono text-slate-400 text-right select-none py-1">
+                  <span>+6</span>
+                  <span>0</span>
+                  <span>-12</span>
+                  <span>-24</span>
+                  <span>-∞</span>
+                </div>
+                <VertFader
+                  value={masterFader}
+                  defaultValue={80}
+                  onChange={setMasterFader}
+                  height={148}
+                  color="#2563eb"
+                  label="Master stereo fader"
+                />
+                <div className="flex gap-1">
+                  <LevelMeter level={masterMeters[0]} height={148} width={8} />
+                  <LevelMeter level={masterMeters[1]} height={148} width={8} />
                 </div>
               </div>
 
-              {/* Master label */}
-              <div className="shrink-0 flex items-center justify-center py-2 px-2"
-                   style={{ height: 52, background: '#0d0f14', borderLeft: '1px solid rgba(255,255,255,0.06)',
-                            borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-                <span className="text-[9px] font-black uppercase text-gray-500 tracking-[0.2em] [writing-mode:vertical-lr] rotate-180">
-                  {currentSong.title}
+              <div className="flex items-center justify-between w-full px-1">
+                <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                  OUT L/R
+                </span>
+                <span className="text-[11px] font-mono font-bold tabular-nums text-blue-700">
+                  {faderToDbLabel(masterFader)}
                 </span>
               </div>
             </div>
 
+            {/* 5. Master Scribble Strip (Flush bottom, level with channel labels) */}
+            <div
+              className="px-3 py-2.5 border-t border-blue-200 bg-gradient-to-b from-blue-50 to-indigo-50 flex items-center justify-between gap-2"
+              style={{ borderBottom: '3px solid #2563eb' }}
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-black text-slate-900 truncate leading-tight">
+                  Master Output
+                </div>
+                <div className="text-[10px] font-semibold text-blue-700/80 truncate">
+                  Main L/R Stereo
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInfo(HELP_INFO.master)}
+                aria-label="Master output guide"
+                className="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center shrink-0 shadow-sm transition-colors cursor-pointer"
+              >
+                <HelpCircle size={14} />
+              </button>
+            </div>
           </div>
+        </div>
         </div>
       </div>
 
       {/* ══════════════════════════════════════
-          HELP MODAL
+          CONTEXTUAL CONTROL GUIDE MODAL
       ══════════════════════════════════════ */}
       <AnimatePresence>
         {info && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-4"
-            style={{ background: 'rgba(0,0,0,0.7)' }}
-            onPointerDown={() => setInfo(null)}>
-            <motion.div initial={{ y: 30, scale: 0.96 }} animate={{ y: 0, scale: 1 }} exit={{ y: 30, scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 28 }}
-              className="rounded-2xl p-5 max-w-sm w-full shadow-2xl"
-              style={{ background: 'linear-gradient(180deg, #1e2230, #161820)', border: '1px solid rgba(255,255,255,0.12)' }}
-              onPointerDown={e => e.stopPropagation()}>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
+            onClick={() => setInfo(null)}
+          >
+            <motion.div
+              initial={{ y: 20, scale: 0.96 }}
+              animate={{ y: 0, scale: 1 }}
+              exit={{ y: 20, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              className="rounded-2xl p-5 max-w-sm w-full bg-white border border-slate-200 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-start gap-3">
-                <div className="rounded-xl p-2 shrink-0"
-                     style={{ background: 'radial-gradient(circle at 35% 35%, #fb923c, #ea580c)',
-                              boxShadow: '0 2px 10px rgba(234,88,12,0.4)' }}>
-                  <HelpCircle size={18} className="text-white" />
+                <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+                  <HelpCircle size={18} />
                 </div>
-                <div className="flex-1">
-                  <h3 className="text-[12px] font-black uppercase tracking-wider mb-2" style={{ color: BLUE }}>{info.title}</h3>
-                  <p className="text-[11px] text-gray-300 leading-relaxed">{info.desc}</p>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 mb-1.5">
+                    {info.title}
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed font-medium">{info.desc}</p>
                 </div>
-                <button onClick={() => setInfo(null)} className="text-gray-600 hover:text-white transition-colors shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setInfo(null)}
+                  className="text-slate-400 hover:text-slate-700 transition-colors cursor-pointer shrink-0"
+                  aria-label="Close help dialog"
+                >
                   <X size={16} />
                 </button>
               </div>
@@ -871,7 +2013,6 @@ export const VirtualMixer = () => {
           </motion.div>
         )}
       </AnimatePresence>
-
-    </div>
+    </section>
   );
 };

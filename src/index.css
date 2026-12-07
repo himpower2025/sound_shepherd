@@ -36,3 +36,33 @@
   background: rgba(100, 116, 139, 0.8);
 }
 
+/* Always-clear horizontal scrollbar for the mixer console on desktop, tablet, and mobile */
+.mixer-scrollbar {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: auto;
+  scrollbar-color: #64748b #e2e8f0;
+}
+.mixer-scrollbar::-webkit-scrollbar {
+  height: 11px;
+}
+.mixer-scrollbar::-webkit-scrollbar-track {
+  background: #e2e8f0;
+  border-top: 1px solid #cbd5e1;
+}
+.mixer-scrollbar::-webkit-scrollbar-thumb {
+  background: #64748b;
+  border-radius: 9999px;
+  border: 2px solid #e2e8f0;
+}
+.mixer-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #2563eb;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

@@ -406,7 +406,7 @@ export default function App() {
         </div>
       </header>
 
-      <main id="main-content" className={`${activeState === 'mixer' || activeState === 'frequency' ? 'max-w-[1440px]' : 'max-w-5xl'} mx-auto p-3 md:p-6 lg:p-8 pb-32 transition-all duration-300`}>
+      <main id="main-content" className={`w-full min-w-0 ${activeState === 'mixer' || activeState === 'frequency' ? 'max-w-[1440px] p-2 sm:p-4 md:p-6 lg:p-8' : 'max-w-5xl p-3 md:p-6 lg:p-8'} mx-auto pb-24 transition-all duration-300`}>
         <AnimatePresence mode="wait">
           {activeState === 'home' && (
             <motion.div 
@@ -514,8 +514,7 @@ export default function App() {
           )}
 
           {activeState === 'mixer' && (
-              <motion.div key="mixer" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="space-y-6">
-                  <div className="inline-block bg-blue-600 text-white px-4 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-2">Simulation Engine</div>
+              <motion.div key="mixer" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}>
                   <VirtualMixer />
               </motion.div>
           )}
