@@ -15,6 +15,8 @@ import {
   Sparkles,
   ChevronLeft,
   ChevronRight,
+  FolderOpen,
+  Layers,
 } from 'lucide-react';
 import { Logo } from './Logo';
 
@@ -52,22 +54,59 @@ interface ChannelData {
 interface StemOption {
   id: string;
   label: string;
+  fileName: string;
   group: string;
+  defaultChannel: number;
   url: string;
 }
 
 const STEM_CATALOG: StemOption[] = [
-  { id: 'drum-kick', label: 'Drum Kick', group: 'Drums', url: '/tracks/drum-kick.mp3' },
-  { id: 'drum-snare', label: 'Drum Snare', group: 'Drums', url: '/tracks/drum-snare.mp3' },
-  { id: 'drum-hihath', label: 'Hi-Hat', group: 'Drums', url: '/tracks/drum-hihath.mp3' },
-  { id: 'drum-toms', label: 'Drum Toms', group: 'Drums', url: '/tracks/drum-toms.mp3' },
-  { id: 'guitar', label: 'Acoustic Guitar', group: 'Guitars', url: '/tracks/guitar.mp3' },
-  { id: 'electric-guitar', label: 'Electric Guitar', group: 'Guitars', url: '/tracks/electric-guitar.mp3' },
-  { id: 'main-vocal', label: 'Main Vocal', group: 'Vocals', url: '/tracks/main-vocal.mp3' },
-  { id: 'keyboard-1l', label: 'Keyboard 1L', group: 'Keys & Bass', url: '/tracks/keyboard-1l.mp3' },
-  { id: 'keyboard-2l', label: 'Keyboard 2L', group: 'Keys & Bass', url: '/tracks/keyboard-2l.mp3' },
-  { id: 'keyboard-2r', label: 'Keyboard 2R', group: 'Keys & Bass', url: '/tracks/keyboard-2r.mp3' },
-  { id: 'bass', label: 'Bass Guitar', group: 'Keys & Bass', url: '/tracks/bass.mp3' },
+  { id: 'drum-kick', label: 'Drum Kick', fileName: 'drum-kick.mp3', group: 'Drums', defaultChannel: 0, url: '/tracks/drum-kick.mp3' },
+  { id: 'drum-snare', label: 'Drum Snare', fileName: 'drum-snare.mp3', group: 'Drums', defaultChannel: 0, url: '/tracks/drum-snare.mp3' },
+  { id: 'drum-hihath', label: 'Hi-Hat', fileName: 'drum-hihath.mp3', group: 'Drums', defaultChannel: 0, url: '/tracks/drum-hihath.mp3' },
+  { id: 'drum-toms', label: 'Drum Toms', fileName: 'drum-toms.mp3', group: 'Drums', defaultChannel: 0, url: '/tracks/drum-toms.mp3' },
+  { id: 'guitar', label: 'Acoustic Guitar', fileName: 'guitar.mp3', group: 'Guitars', defaultChannel: 1, url: '/tracks/guitar.mp3' },
+  { id: 'electric-guitar', label: 'Electric Guitar', fileName: 'electric-guitar.mp3', group: 'Guitars', defaultChannel: 1, url: '/tracks/electric-guitar.mp3' },
+  { id: 'main-vocal', label: 'Main Vocal', fileName: 'main-vocal.mp3', group: 'Vocals', defaultChannel: 2, url: '/tracks/main-vocal.mp3' },
+  { id: 'vocal', label: 'Harmony Vocal', fileName: 'vocal.mp3', group: 'Vocals', defaultChannel: 2, url: '/tracks/vocal.mp3' },
+  { id: 'keyboard-1l', label: 'Keyboard 1L', fileName: 'keyboard-1l.mp3', group: 'Keys & Bass', defaultChannel: 3, url: '/tracks/keyboard-1l.mp3' },
+  { id: 'keyboard-2l', label: 'Keyboard 2L', fileName: 'keyboard-2l.mp3', group: 'Keys & Bass', defaultChannel: 3, url: '/tracks/keyboard-2l.mp3' },
+  { id: 'keyboard-2r', label: 'Keyboard 2R', fileName: 'keyboard-2r.mp3', group: 'Keys & Bass', defaultChannel: 3, url: '/tracks/keyboard-2r.mp3' },
+  { id: 'bass', label: 'Bass Guitar', fileName: 'bass.mp3', group: 'Keys & Bass', defaultChannel: 3, url: '/tracks/bass.mp3' },
+];
+
+interface MixPreset {
+  id: string;
+  name: string;
+  desc: string;
+  stems: [string, string, string, string];
+}
+
+const BAND_PRESETS: MixPreset[] = [
+  {
+    id: 'rhythm-lead',
+    name: 'Worship Foundation',
+    desc: 'Kick · Acoustic Guitar · Main Vocal · Keys 1L',
+    stems: ['drum-kick', 'guitar', 'main-vocal', 'keyboard-1l'],
+  },
+  {
+    id: 'electric-groove',
+    name: 'Full Band Drive',
+    desc: 'Snare · Electric Guitar · Harmony Vocal · Bass',
+    stems: ['drum-snare', 'electric-guitar', 'vocal', 'bass'],
+  },
+  {
+    id: 'perc-keys',
+    name: 'Ambient Keys & Kit',
+    desc: 'Hi-Hat · Acoustic Guitar · Main Vocal · Keys 2L',
+    stems: ['drum-hihath', 'guitar', 'main-vocal', 'keyboard-2l'],
+  },
+  {
+    id: 'toms-stereo',
+    name: 'Dynamic Percussion',
+    desc: 'Drum Toms · Electric Guitar · Main Vocal · Keys 2R',
+    stems: ['drum-toms', 'electric-guitar', 'main-vocal', 'keyboard-2r'],
+  },
 ];
 
 const INITIAL_CHANNELS: ChannelData[] = [
@@ -696,6 +735,7 @@ export const VirtualMixer: React.FC = () => {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [toneActive, setToneActive] = useState(false);
   const [micActive, setMicActive] = useState(false);
+  const [showTracksLibrary, setShowTracksLibrary] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [info, setInfo] = useState<{ title: string; desc: string } | null>(null);
 
@@ -1125,6 +1165,89 @@ export const VirtualMixer: React.FC = () => {
     }
   };
 
+  // Open and solo-play any of the 12 tracks directly inside its matching mixer channel
+  const openTrackSolo = async (stem: StemOption) => {
+    setStatusError(null);
+    const targetIdx = stem.defaultChannel;
+    setChannels((prev) =>
+      prev.map((c, idx) =>
+        idx === targetIdx
+          ? { ...c, stemId: stem.id, customUrl: undefined, customName: undefined, muted: false, solo: true }
+          : { ...c, solo: false }
+      )
+    );
+
+    const ctx = ensureAudioGraph();
+    if (ctx.state === 'suspended') await ctx.resume();
+
+    const nodes = chNodesRef.current;
+    const targetNode = nodes[targetIdx];
+    if (targetNode) {
+      targetNode.audio.src = stem.url;
+      targetNode.audio.load();
+      setIsLoading(true);
+      try {
+        await Promise.all(
+          nodes.map((n, idx) => {
+            if (idx === targetIdx) {
+              n.audio.currentTime = 0;
+            } else if (nodes[0]?.audio.readyState >= 1) {
+              n.audio.currentTime = 0;
+            }
+            return n.audio.play();
+          })
+        );
+        setIsPlaying(true);
+      } catch {
+        setStatusError(`Could not open ${stem.fileName}. Click Play Stems to retry.`);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    scrollToStrip(targetIdx);
+  };
+
+  // Load a 4-channel band preset across all 4 strips and play cleanly
+  const applyBandPreset = async (preset: MixPreset) => {
+    setStatusError(null);
+    setChannels((prev) =>
+      prev.map((c, idx) => ({
+        ...c,
+        stemId: preset.stems[idx],
+        customUrl: undefined,
+        customName: undefined,
+        muted: false,
+        solo: false,
+      }))
+    );
+
+    const ctx = ensureAudioGraph();
+    if (ctx.state === 'suspended') await ctx.resume();
+
+    const nodes = chNodesRef.current;
+    setIsLoading(true);
+    try {
+      nodes.forEach((n, idx) => {
+        const stem = STEM_CATALOG.find((s) => s.id === preset.stems[idx]);
+        if (stem) {
+          n.audio.src = stem.url;
+          n.audio.load();
+          n.audio.currentTime = 0;
+        }
+      });
+      await Promise.all(nodes.map((n) => n.audio.play()));
+      setIsPlaying(true);
+    } catch {
+      setStatusError('Could not load preset tracks. Click Play Stems to retry.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const clearAllSolos = () => {
+    setChannels((prev) => prev.map((c) => ({ ...c, solo: false, muted: false })));
+  };
+
   const updateCh = (id: number, patch: Partial<ChannelData>) => {
     setChannels((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   };
@@ -1322,6 +1445,21 @@ export const VirtualMixer: React.FC = () => {
             <span>{micActive ? 'Mic Live' : 'Mic'}</span>
           </button>
 
+          {/* Built-in 12 Tracks Library */}
+          <button
+            type="button"
+            onClick={() => setShowTracksLibrary((p) => !p)}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              showTracksLibrary
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            title="Browse and open all 12 MP3 tracks from /tracks"
+          >
+            <FolderOpen size={14} />
+            <span>Tracks (12)</span>
+          </button>
+
           {/* Upload Audio to Ch 1 or Mix */}
           <label
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-all cursor-pointer"
@@ -1349,6 +1487,153 @@ export const VirtualMixer: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* ══════════════════════════════════════
+          12-TRACK BUILT-IN PRACTICE LIBRARY DRAWER
+      ══════════════════════════════════════ */}
+      <AnimatePresence>
+        {showTracksLibrary && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden border-b border-slate-200 bg-slate-50/90"
+          >
+            <div className="p-4 sm:p-5 space-y-4">
+              {/* Top row: Header + 4-Channel Full Band Action */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                    <Layers size={15} className="text-indigo-600" />
+                    Built-In Practice Tracks ({STEM_CATALOG.length} MP3 Files)
+                  </h3>
+                  <p className="text-[11px] font-medium text-slate-500">
+                    Open any track directly in solo mode or assign tracks across Channels 1–4 to practice full band mixing.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {anySolo && (
+                    <button
+                      type="button"
+                      onClick={clearAllSolos}
+                      className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-200 transition-colors cursor-pointer"
+                    >
+                      Un-Solo (Hear All 4 Channels)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowTracksLibrary(false)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                    aria-label="Close tracks library"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick 4-Channel Band Presets */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {BAND_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyBandPreset(preset)}
+                    className="text-left p-2.5 rounded-xl bg-white border border-slate-200/90 hover:border-blue-400 hover:shadow-xs transition-all cursor-pointer group"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-slate-800 group-hover:text-blue-600">
+                        {preset.name}
+                      </span>
+                      <span className="text-[9px] font-mono font-bold uppercase text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">
+                        Load 4-CH
+                      </span>
+                    </div>
+                    <p className="text-[10px] font-medium text-slate-500 mt-0.5 truncate">
+                      {preset.desc}
+                    </p>
+                  </button>
+                ))}
+              </div>
+
+              {/* All 12 Individual MP3 Files */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                {STEM_CATALOG.map((stem) => {
+                  const assignedChannels = channels
+                    .map((c, idx) => (!c.customUrl && c.stemId === stem.id ? idx : -1))
+                    .filter((idx) => idx !== -1);
+                  const isAssigned = assignedChannels.length > 0;
+
+                  return (
+                    <div
+                      key={stem.id}
+                      className={`p-3 rounded-xl border transition-all flex flex-col justify-between gap-2.5 ${
+                        isAssigned
+                          ? 'bg-blue-50/50 border-blue-300 shadow-xs'
+                          : 'bg-white border-slate-200/90'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            {stem.group}
+                          </div>
+                          <div className="text-xs font-black text-slate-900 truncate">
+                            {stem.label}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 truncate">
+                            /tracks/{stem.fileName}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openTrackSolo(stem)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider shrink-0 shadow-xs transition-colors cursor-pointer"
+                          title={`Open and solo ${stem.fileName} on Channel ${stem.defaultChannel + 1}`}
+                        >
+                          <Play size={10} fill="white" />
+                          <span>Open</span>
+                        </button>
+                      </div>
+
+                      {/* Assign to any of the 4 channels */}
+                      <div className="flex items-center justify-between gap-1 pt-2 border-t border-slate-200/70">
+                        <span className="text-[9px] font-bold uppercase text-slate-400">
+                          Assign:
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {channels.map((ch, chIdx) => {
+                            const activeOnThisCh = !ch.customUrl && ch.stemId === stem.id;
+                            return (
+                              <button
+                                key={ch.id}
+                                type="button"
+                                onClick={() => handleStemChange(chIdx, stem.id)}
+                                className={`px-2 py-0.5 rounded text-[9px] font-mono font-black border transition-all cursor-pointer ${
+                                  activeOnThisCh
+                                    ? 'text-white shadow-2xs'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                }`}
+                                style={
+                                  activeOnThisCh
+                                    ? { backgroundColor: ch.accent, borderColor: ch.accent }
+                                    : undefined
+                                }
+                              >
+                                CH{ch.id}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Inline Status Warning Banner (replaces window.alert) */}
       <AnimatePresence>
