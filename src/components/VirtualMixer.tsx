@@ -17,6 +17,10 @@ import {
   ChevronRight,
   FolderOpen,
   Layers,
+  Lock,
+  Unlock,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import { Logo } from './Logo';
 
@@ -299,6 +303,8 @@ interface KnobProps {
   color: string;
   label: string;
   displayValue: string;
+  active?: boolean;
+  onActivate?: () => void;
   onHelp?: () => void;
 }
 
@@ -310,12 +316,12 @@ const Knob: React.FC<KnobProps> = ({
   color,
   label,
   displayValue,
+  active = false,
+  onActivate,
   onHelp,
 }) => {
   const uid = useId();
   const dragging = useRef(false);
-  const axisLock = useRef<'none' | 'x' | 'y'>('none');
-  const startX = useRef(0);
   const startY = useRef(0);
   const startVal = useRef(0);
 
@@ -338,59 +344,47 @@ const Knob: React.FC<KnobProps> = ({
   const largeValArc = angle + 140 > 180 ? 1 : 0;
 
   const onPointerDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
     dragging.current = true;
-    startX.current = e.clientX;
     startY.current = e.clientY;
     startVal.current = value;
-    if (e.pointerType === 'mouse') {
-      axisLock.current = 'y';
+    onActivate?.();
+    try {
       e.currentTarget.setPointerCapture(e.pointerId);
-      e.preventDefault();
-    } else {
-      // Allow native horizontal swipe (pan-x) until vertical drag intent is clear
-      axisLock.current = 'none';
+    } catch {
+      // Ignore capture errors
     }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!dragging.current) return;
-    if (axisLock.current === 'none') {
-      const dx = Math.abs(e.clientX - startX.current);
-      const dy = Math.abs(e.clientY - startY.current);
-      if (dx < 4 && dy < 4) return;
-      if (dx > dy) {
-        axisLock.current = 'x';
-        dragging.current = false;
-        return;
-      }
-      axisLock.current = 'y';
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture failure on touch release
-      }
-    }
-    if (axisLock.current !== 'y') return;
-    const delta = (startY.current - e.clientY) * 0.65;
+    e.stopPropagation();
+    const delta = (startY.current - e.clientY) * 0.55;
     onChange(Math.round(Math.min(100, Math.max(0, startVal.current + delta))));
   };
 
   const endDrag = () => {
     dragging.current = false;
-    axisLock.current = 'none';
   };
 
   return (
     <div className="flex flex-col items-center gap-0.5 select-none">
       <div
-        className="relative"
+        className="p-1.5 -m-1.5 flex items-center justify-center rounded-full"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onDoubleClick={() => onChange(defaultValue)}
         title={`${label}: ${displayValue} (Double-click to reset)`}
-        style={{ width: size, height: size, cursor: 'ns-resize', touchAction: 'pan-x' }}
+        style={{ cursor: 'ns-resize', touchAction: 'none' }}
+      >
+      <div
+        className={`relative rounded-full transition-shadow ${
+          active ? 'ring-2 ring-offset-1 ring-blue-500/70' : ''
+        }`}
+        style={{ width: size, height: size }}
       >
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
           <defs>
@@ -424,8 +418,8 @@ const Knob: React.FC<KnobProps> = ({
             cy={cy}
             r={r}
             fill={`url(#cap-${uid})`}
-            stroke="#94a3b8"
-            strokeWidth="1"
+            stroke={active ? color : '#94a3b8'}
+            strokeWidth={active ? '1.4' : '1'}
           />
           {/* Indicator line */}
           <line
@@ -439,8 +433,17 @@ const Knob: React.FC<KnobProps> = ({
           />
         </svg>
       </div>
+      </div>
       <div className="flex items-center gap-1 leading-none">
-        <span className="text-[10px] font-bold text-slate-600 tracking-tight">{label}</span>
+        <button
+          type="button"
+          onClick={() => onActivate?.()}
+          className={`text-[10px] font-bold tracking-tight cursor-pointer ${
+            active ? 'text-blue-600 underline' : 'text-slate-600'
+          }`}
+        >
+          {label}
+        </button>
         {onHelp && (
           <button
             type="button"
@@ -473,6 +476,8 @@ interface FaderProps {
   height?: number;
   color: string;
   label?: string;
+  active?: boolean;
+  onActivate?: () => void;
 }
 
 const VertFader: React.FC<FaderProps> = ({
@@ -482,11 +487,10 @@ const VertFader: React.FC<FaderProps> = ({
   height = 148,
   color,
   label = 'Volume Fader',
+  active = false,
+  onActivate,
 }) => {
   const dragging = useRef(false);
-  const axisLock = useRef<'none' | 'x' | 'y'>('none');
-  const startX = useRef(0);
-  const startY = useRef(0);
   const trackRef = useRef<HTMLDivElement>(null);
 
   const updateFromPointer = (clientY: number) => {
@@ -499,44 +503,26 @@ const VertFader: React.FC<FaderProps> = ({
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
     dragging.current = true;
-    startX.current = e.clientX;
-    startY.current = e.clientY;
-    if (e.pointerType === 'mouse') {
-      axisLock.current = 'y';
+    onActivate?.();
+    try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      updateFromPointer(e.clientY);
-      e.preventDefault();
-    } else {
-      axisLock.current = 'none';
+    } catch {
+      // Ignore capture errors
     }
+    updateFromPointer(e.clientY);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!dragging.current) return;
-    if (axisLock.current === 'none') {
-      const dx = Math.abs(e.clientX - startX.current);
-      const dy = Math.abs(e.clientY - startY.current);
-      if (dx < 4 && dy < 4) return;
-      if (dx > dy) {
-        axisLock.current = 'x';
-        dragging.current = false;
-        return;
-      }
-      axisLock.current = 'y';
-      try {
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture failure
-      }
-    }
-    if (axisLock.current !== 'y') return;
+    e.stopPropagation();
     updateFromPointer(e.clientY);
   };
 
   const endDrag = () => {
     dragging.current = false;
-    axisLock.current = 'none';
   };
 
   const capBottom = (value / 100) * (height - 28);
@@ -555,8 +541,10 @@ const VertFader: React.FC<FaderProps> = ({
       onPointerCancel={endDrag}
       onDoubleClick={() => onChange(defaultValue)}
       title="Drag fader (Double-click to reset to 0 dB)"
-      className="relative rounded-xl select-none cursor-ns-resize bg-slate-100 border border-slate-300/80 shadow-inner"
-      style={{ width: 32, height, touchAction: 'pan-x' }}
+      className={`relative rounded-xl select-none cursor-ns-resize bg-slate-100 border shadow-inner transition-shadow ${
+        active ? 'border-blue-500 ring-2 ring-blue-500/25' : 'border-slate-300/80'
+      }`}
+      style={{ width: 34, height, touchAction: 'none' }}
     >
       {/* Unity 0 dB tick highlight (75%) */}
       <div
@@ -662,13 +650,32 @@ const EQCurvePreview: React.FC<{
 const PanSlider: React.FC<{
   value: number;
   accent: string;
+  active?: boolean;
+  onActivate?: () => void;
   onChange: (v: number) => void;
-}> = ({ value, accent, onChange }) => {
+}> = ({ value, accent, active = false, onActivate, onChange }) => {
+  const dragging = useRef(false);
+  const trackRef = useRef<HTMLDivElement>(null);
   const panLabel = value === 0 ? 'C' : `${Math.abs(value)}${value < 0 ? 'L' : 'R'}`;
+
+  const updateFromClientX = (clientX: number) => {
+    if (!trackRef.current) return;
+    const rect = trackRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const pct = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    onChange(Math.round(pct * 200 - 100));
+  };
+
   return (
-    <div className="w-full space-y-1">
+    <div className="w-full space-y-1 select-none">
       <div className="flex items-center justify-between text-[9px] font-bold text-slate-500">
-        <span>PAN</span>
+        <button
+          type="button"
+          onClick={() => onActivate?.()}
+          className={`cursor-pointer ${active ? 'text-blue-600 underline' : 'text-slate-500'}`}
+        >
+          PAN
+        </button>
         <span className="font-mono tabular-nums" style={{ color: accent }}>
           {panLabel}
         </span>
@@ -676,27 +683,54 @@ const PanSlider: React.FC<{
       <div className="flex items-center gap-1.5">
         <span className="text-[8px] font-bold text-slate-400">L</span>
         <div
-          className="flex-1 relative h-2 rounded-full bg-slate-200 border border-slate-300/70"
+          ref={trackRef}
+          role="slider"
+          aria-label="Stereo Pan"
+          aria-valuemin={-100}
+          aria-valuemax={100}
+          aria-valuenow={value}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            dragging.current = true;
+            onActivate?.();
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+            updateFromClientX(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (!dragging.current) return;
+            e.stopPropagation();
+            updateFromClientX(e.clientX);
+          }}
+          onPointerUp={() => {
+            dragging.current = false;
+          }}
+          onPointerCancel={() => {
+            dragging.current = false;
+          }}
           onDoubleClick={() => onChange(0)}
-          title="Double-click to center pan"
+          title="Drag pan (Double-click to center)"
+          className={`flex-1 relative h-4 rounded-full bg-slate-200 border cursor-ew-resize flex items-center ${
+            active ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-300/70'
+          }`}
+          style={{ touchAction: 'none' }}
         >
-          <div className="absolute top-1/2 left-1/2 w-px h-3 -translate-x-1/2 -translate-y-1/2 bg-slate-400" />
+          <div className="absolute top-1/2 left-1/2 w-px h-3 -translate-x-1/2 -translate-y-1/2 bg-slate-400 pointer-events-none" />
           <div
-            className="absolute top-0 h-full rounded-full"
+            className="absolute top-1 bottom-1 rounded-full pointer-events-none"
             style={{
               backgroundColor: accent,
               left: value < 0 ? `${50 + value / 2}%` : '50%',
               width: `${Math.abs(value) / 2}%`,
             }}
           />
-          <input
-            type="range"
-            min="-100"
-            max="100"
-            value={value}
-            aria-label="Stereo Pan"
-            onChange={(e) => onChange(Number(e.target.value))}
-            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          <div
+            className="absolute w-3 h-3 rounded-full bg-white border-2 shadow-xs -translate-x-1/2 pointer-events-none"
+            style={{ left: `${50 + value / 2}%`, borderColor: accent }}
           />
         </div>
         <span className="text-[8px] font-bold text-slate-400">R</span>
@@ -721,6 +755,23 @@ interface ChannelNodes {
   analyser: AnalyserNode;
 }
 
+type ChannelParamKey =
+  | 'trim'
+  | 'reverb'
+  | 'pan'
+  | 'fader'
+  | 'eq.high'
+  | 'eq.midFreq'
+  | 'eq.midGain'
+  | 'eq.low'
+  | 'comp.attack'
+  | 'comp.release'
+  | 'comp.threshold';
+
+type ActiveControlTarget =
+  | { scope: 'ch'; chId: number; param: ChannelParamKey }
+  | { scope: 'master'; param: 'masterFader' | 'masterReverb' | 'reverbSize' };
+
 // ─────────────────────────────────────────────
 // Main Component
 // ─────────────────────────────────────────────
@@ -729,6 +780,8 @@ export const VirtualMixer: React.FC = () => {
   const [masterFader, setMasterFader] = useState(80);
   const [masterReverb, setMasterReverb] = useState(28);
   const [reverbSize, setReverbSize] = useState(48);
+  const [scrollLocked, setScrollLocked] = useState(false);
+  const [activeControl, setActiveControl] = useState<ActiveControlTarget | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -1359,6 +1412,187 @@ export const VirtualMixer: React.FC = () => {
 
   const anySolo = channels.some((c) => c.solo);
 
+  // Resolve live metadata & setter for whichever knob/fader/pan was last touched
+  const activeMeta = (() => {
+    if (!activeControl) return null;
+    if (activeControl.scope === 'master') {
+      if (activeControl.param === 'masterFader') {
+        return {
+          title: 'Master Output · Main Fader',
+          accent: '#2563eb',
+          min: 0,
+          max: 100,
+          value: masterFader,
+          defaultValue: 80,
+          displayValue: faderToDbLabel(masterFader),
+          setValue: setMasterFader,
+        };
+      }
+      if (activeControl.param === 'reverbSize') {
+        return {
+          title: 'Master FX · Reverb Size',
+          accent: '#4f46e5',
+          min: 0,
+          max: 100,
+          value: reverbSize,
+          defaultValue: 48,
+          displayValue: `${reverbDecaySec(reverbSize).toFixed(1)}s`,
+          setValue: setReverbSize,
+        };
+      }
+      return {
+        title: 'Master FX · Reverb Return',
+        accent: '#4f46e5',
+        min: 0,
+        max: 100,
+        value: masterReverb,
+        defaultValue: 28,
+        displayValue: `${masterReverb}%`,
+        setValue: setMasterReverb,
+      };
+    }
+
+    const ch = channels.find((c) => c.id === activeControl.chId);
+    if (!ch) return null;
+    const prefix = `CH ${ch.id} ${ch.name.split(' ')[0]}`;
+    switch (activeControl.param) {
+      case 'trim':
+        return {
+          title: `${prefix} · Trim`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.trim,
+          defaultValue: 50,
+          displayValue: `${trimToDb(ch.trim) > 0 ? '+' : ''}${trimToDb(ch.trim).toFixed(1)} dB`,
+          setValue: (v: number) => updateCh(ch.id, { trim: v }),
+        };
+      case 'reverb':
+        return {
+          title: `${prefix} · Reverb Send`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.reverb,
+          defaultValue: 25,
+          displayValue: `${ch.reverb}%`,
+          setValue: (v: number) => updateCh(ch.id, { reverb: v }),
+        };
+      case 'pan':
+        return {
+          title: `${prefix} · Stereo Pan`,
+          accent: ch.accent,
+          min: -100,
+          max: 100,
+          value: ch.pan,
+          defaultValue: 0,
+          displayValue: ch.pan === 0 ? 'C' : `${Math.abs(ch.pan)}${ch.pan < 0 ? 'L' : 'R'}`,
+          setValue: (v: number) => updateCh(ch.id, { pan: v }),
+        };
+      case 'fader':
+        return {
+          title: `${prefix} · Channel Fader`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.fader,
+          defaultValue: 75,
+          displayValue: faderToDbLabel(ch.fader),
+          setValue: (v: number) => updateCh(ch.id, { fader: v }),
+        };
+      case 'eq.high':
+        return {
+          title: `${prefix} · EQ High`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.eq.high,
+          defaultValue: 50,
+          displayValue: `${eqToDb(ch.eq.high) > 0 ? '+' : ''}${eqToDb(ch.eq.high).toFixed(1)} dB`,
+          setValue: (v: number) => updateCh(ch.id, { eq: { ...ch.eq, high: v } }),
+        };
+      case 'eq.midFreq':
+        return {
+          title: `${prefix} · EQ Mid Freq`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.eq.midFreq,
+          defaultValue: 50,
+          displayValue:
+            midFreqHz(ch.eq.midFreq) >= 1000
+              ? `${(midFreqHz(ch.eq.midFreq) / 1000).toFixed(1)} kHz`
+              : `${Math.round(midFreqHz(ch.eq.midFreq))} Hz`,
+          setValue: (v: number) => updateCh(ch.id, { eq: { ...ch.eq, midFreq: v } }),
+        };
+      case 'eq.midGain':
+        return {
+          title: `${prefix} · EQ Mid Gain`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.eq.midGain,
+          defaultValue: 50,
+          displayValue: `${eqToDb(ch.eq.midGain) > 0 ? '+' : ''}${eqToDb(ch.eq.midGain).toFixed(1)} dB`,
+          setValue: (v: number) => updateCh(ch.id, { eq: { ...ch.eq, midGain: v } }),
+        };
+      case 'eq.low':
+        return {
+          title: `${prefix} · EQ Low`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.eq.low,
+          defaultValue: 50,
+          displayValue: `${eqToDb(ch.eq.low) > 0 ? '+' : ''}${eqToDb(ch.eq.low).toFixed(1)} dB`,
+          setValue: (v: number) => updateCh(ch.id, { eq: { ...ch.eq, low: v } }),
+        };
+      case 'comp.attack':
+        return {
+          title: `${prefix} · Comp Attack`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.comp.attack,
+          defaultValue: 45,
+          displayValue: `${Math.round(compAttackSec(ch.comp.attack) * 1000)} ms`,
+          setValue: (v: number) => updateCh(ch.id, { comp: { ...ch.comp, attack: v } }),
+        };
+      case 'comp.release':
+        return {
+          title: `${prefix} · Comp Release`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.comp.release,
+          defaultValue: 50,
+          displayValue: `${Math.round(compReleaseSec(ch.comp.release) * 1000)} ms`,
+          setValue: (v: number) => updateCh(ch.id, { comp: { ...ch.comp, release: v } }),
+        };
+      case 'comp.threshold':
+        return {
+          title: `${prefix} · Comp Threshold`,
+          accent: ch.accent,
+          min: 0,
+          max: 100,
+          value: ch.comp.threshold,
+          defaultValue: 55,
+          displayValue: `${Math.round(compThresholdDb(ch.comp.threshold))} dB`,
+          setValue: (v: number) => updateCh(ch.id, { comp: { ...ch.comp, threshold: v } }),
+        };
+    }
+  })();
+
+  const isCtrlActive = (
+    scope: 'ch' | 'master',
+    param: string,
+    chId?: number
+  ) => {
+    if (!activeControl || activeControl.scope !== scope) return false;
+    if (scope === 'master') return activeControl.param === param;
+    return activeControl.scope === 'ch' && activeControl.chId === chId && activeControl.param === param;
+  };
+
   return (
     <section
       aria-label="4-Channel Practice Console"
@@ -1661,7 +1895,7 @@ export const VirtualMixer: React.FC = () => {
       </AnimatePresence>
 
       {/* ══════════════════════════════════════
-          HORIZONTAL STRIP NAVIGATOR (Visible when scrolling is available)
+          HORIZONTAL STRIP NAVIGATOR & MIX LOCK
       ══════════════════════════════════════ */}
       {scrollState.hasOverflow && (
         <div className="px-3 sm:px-5 py-2 bg-slate-50 border-b border-slate-200/90 space-y-1.5">
@@ -1721,6 +1955,22 @@ export const VirtualMixer: React.FC = () => {
             >
               <ChevronRight size={16} />
             </button>
+
+            {/* Mix Lock Toggle: Freezes touch swipe on the mixer deck so hands can focus on knobs & faders */}
+            <button
+              type="button"
+              onClick={() => setScrollLocked((p) => !p)}
+              aria-pressed={scrollLocked}
+              title="Lock touch scrolling on the mixer surface while adjusting knobs and faders"
+              className={`flex items-center gap-1 px-2.5 h-8 rounded-lg text-[10px] font-black uppercase tracking-wider border shrink-0 transition-all cursor-pointer ${
+                scrollLocked
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {scrollLocked ? <Lock size={13} /> : <Unlock size={13} />}
+              <span className="hidden sm:inline">{scrollLocked ? 'Locked' : 'Lock Scroll'}</span>
+            </button>
           </div>
 
           {/* Interactive Scrubbable Scroll Indicator Track */}
@@ -1768,6 +2018,70 @@ export const VirtualMixer: React.FC = () => {
       )}
 
       {/* ══════════════════════════════════════
+          ACTIVE CONTROL FINE-TUNE BAR (Touch Precision Strip)
+      ══════════════════════════════════════ */}
+      {activeMeta && (
+        <div className="px-3 sm:px-5 py-2 bg-blue-50/75 border-b border-blue-200/80 flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 min-w-[170px]">
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: activeMeta.accent }}
+            />
+            <span className="text-[11px] font-black text-slate-800 truncate">
+              {activeMeta.title}
+            </span>
+            <span className="text-[11px] font-mono font-bold tabular-nums text-blue-700 bg-white px-2 py-0.5 rounded-md border border-blue-200">
+              {activeMeta.displayValue}
+            </span>
+          </div>
+
+          <div className="flex-1 min-w-[180px] flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => activeMeta.setValue(Math.max(activeMeta.min, activeMeta.value - 2))}
+              aria-label="Decrease value"
+              className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Minus size={14} />
+            </button>
+            <input
+              type="range"
+              min={activeMeta.min}
+              max={activeMeta.max}
+              value={activeMeta.value}
+              aria-label={`Fine-tune ${activeMeta.title}`}
+              onChange={(e) => activeMeta.setValue(Number(e.target.value))}
+              className="flex-1 h-2 rounded-full accent-blue-600 cursor-pointer"
+              style={{ touchAction: 'none' }}
+            />
+            <button
+              type="button"
+              onClick={() => activeMeta.setValue(Math.min(activeMeta.max, activeMeta.value + 2))}
+              aria-label="Increase value"
+              className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Plus size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => activeMeta.setValue(activeMeta.defaultValue)}
+              className="px-2.5 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[10px] font-bold uppercase text-slate-600 shrink-0 cursor-pointer"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveControl(null)}
+              aria-label="Close fine-tune bar"
+              className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════
           4-CHANNEL + MASTER CONSOLE DECK
       ══════════════════════════════════════ */}
       <div className="relative">
@@ -1782,7 +2096,9 @@ export const VirtualMixer: React.FC = () => {
         <div
           ref={scrollDeckRef}
           onScroll={syncScrollMetrics}
-          className="w-full overflow-x-auto mixer-scrollbar bg-slate-100/70 snap-x snap-proximity"
+          className={`w-full mixer-scrollbar bg-slate-100/70 ${
+            scrollLocked ? 'overflow-x-hidden touch-pan-y' : 'overflow-x-auto snap-x snap-proximity'
+          }`}
         >
           <div className="grid grid-cols-[repeat(4,minmax(224px,1fr))_196px] min-w-[1092px] divide-x divide-slate-200/90">
             {/* 4 INPUT CHANNELS */}
@@ -1869,6 +2185,8 @@ export const VirtualMixer: React.FC = () => {
                       color={ch.accent}
                       label="Trim"
                       displayValue={`${trimToDb(ch.trim) > 0 ? '+' : ''}${trimToDb(ch.trim).toFixed(1)} dB`}
+                      active={isCtrlActive('ch', 'trim', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'trim' })}
                       onHelp={() => setInfo(HELP_INFO.trim)}
                     />
                     <Knob
@@ -1879,12 +2197,16 @@ export const VirtualMixer: React.FC = () => {
                       color={ch.accent}
                       label="Reverb"
                       displayValue={`${ch.reverb}%`}
+                      active={isCtrlActive('ch', 'reverb', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'reverb' })}
                       onHelp={() => setInfo(HELP_INFO.reverb)}
                     />
                   </div>
                   <PanSlider
                     value={ch.pan}
                     accent={ch.accent}
+                    active={isCtrlActive('ch', 'pan', ch.id)}
+                    onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'pan' })}
                     onChange={(v) => updateCh(ch.id, { pan: v })}
                   />
                 </div>
@@ -1910,6 +2232,8 @@ export const VirtualMixer: React.FC = () => {
                       color={ch.accent}
                       label="High"
                       displayValue={`${eqToDb(ch.eq.high) > 0 ? '+' : ''}${eqToDb(ch.eq.high).toFixed(1)} dB`}
+                      active={isCtrlActive('ch', 'eq.high', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'eq.high' })}
                       onHelp={() => setInfo(HELP_INFO.eqHigh)}
                     />
                     <Knob
@@ -1924,6 +2248,8 @@ export const VirtualMixer: React.FC = () => {
                           ? `${(midFreqHz(ch.eq.midFreq) / 1000).toFixed(1)}k`
                           : `${Math.round(midFreqHz(ch.eq.midFreq))}`
                       }
+                      active={isCtrlActive('ch', 'eq.midFreq', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'eq.midFreq' })}
                       onHelp={() => setInfo(HELP_INFO.eqMidFreq)}
                     />
                     <Knob
@@ -1934,6 +2260,8 @@ export const VirtualMixer: React.FC = () => {
                       color={ch.accent}
                       label="Mid Gain"
                       displayValue={`${eqToDb(ch.eq.midGain) > 0 ? '+' : ''}${eqToDb(ch.eq.midGain).toFixed(1)} dB`}
+                      active={isCtrlActive('ch', 'eq.midGain', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'eq.midGain' })}
                       onHelp={() => setInfo(HELP_INFO.eqMidGain)}
                     />
                     <Knob
@@ -1944,6 +2272,8 @@ export const VirtualMixer: React.FC = () => {
                       color={ch.accent}
                       label="Low"
                       displayValue={`${eqToDb(ch.eq.low) > 0 ? '+' : ''}${eqToDb(ch.eq.low).toFixed(1)} dB`}
+                      active={isCtrlActive('ch', 'eq.low', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'eq.low' })}
                       onHelp={() => setInfo(HELP_INFO.eqLow)}
                     />
                   </div>
@@ -1975,6 +2305,8 @@ export const VirtualMixer: React.FC = () => {
                       color={ch.accent}
                       label="Atk"
                       displayValue={`${Math.round(compAttackSec(ch.comp.attack) * 1000)}ms`}
+                      active={isCtrlActive('ch', 'comp.attack', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'comp.attack' })}
                       onHelp={() => setInfo(HELP_INFO.compAttack)}
                     />
                     <Knob
@@ -1985,6 +2317,8 @@ export const VirtualMixer: React.FC = () => {
                       color={ch.accent}
                       label="Rel"
                       displayValue={`${Math.round(compReleaseSec(ch.comp.release) * 1000)}ms`}
+                      active={isCtrlActive('ch', 'comp.release', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'comp.release' })}
                       onHelp={() => setInfo(HELP_INFO.compRelease)}
                     />
                     <Knob
@@ -1995,6 +2329,8 @@ export const VirtualMixer: React.FC = () => {
                       color={ch.accent}
                       label="Thresh"
                       displayValue={`${Math.round(compThresholdDb(ch.comp.threshold))}dB`}
+                      active={isCtrlActive('ch', 'comp.threshold', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'comp.threshold' })}
                       onHelp={() => setInfo(HELP_INFO.compThreshold)}
                     />
                   </div>
@@ -2042,6 +2378,8 @@ export const VirtualMixer: React.FC = () => {
                       height={148}
                       color={ch.accent}
                       label={`${ch.name} fader`}
+                      active={isCtrlActive('ch', 'fader', ch.id)}
+                      onActivate={() => setActiveControl({ scope: 'ch', chId: ch.id, param: 'fader' })}
                     />
                     <LevelMeter
                       level={ch.muted || isDimmedBySolo ? 0 : chMeters[idx]}
@@ -2144,6 +2482,8 @@ export const VirtualMixer: React.FC = () => {
                   color="#4f46e5"
                   label="Size"
                   displayValue={`${reverbDecaySec(reverbSize).toFixed(1)}s`}
+                  active={isCtrlActive('master', 'reverbSize')}
+                  onActivate={() => setActiveControl({ scope: 'master', param: 'reverbSize' })}
                   onHelp={() => setInfo(HELP_INFO.reverbSize)}
                 />
                 <Knob
@@ -2154,6 +2494,8 @@ export const VirtualMixer: React.FC = () => {
                   color="#4f46e5"
                   label="Return"
                   displayValue={`${masterReverb}%`}
+                  active={isCtrlActive('master', 'masterReverb')}
+                  onActivate={() => setActiveControl({ scope: 'master', param: 'masterReverb' })}
                   onHelp={() => setInfo(HELP_INFO.masterReverb)}
                 />
               </div>
@@ -2186,7 +2528,7 @@ export const VirtualMixer: React.FC = () => {
                 </div>
               </div>
               <p className="text-[10px] text-slate-500 leading-snug text-center px-1">
-                Tip: Double-click any knob or fader to reset to neutral.
+                Tip: Tap any knob or fader to lock and fine-tune it above.
               </p>
             </div>
 
@@ -2211,6 +2553,8 @@ export const VirtualMixer: React.FC = () => {
                   height={148}
                   color="#2563eb"
                   label="Master stereo fader"
+                  active={isCtrlActive('master', 'masterFader')}
+                  onActivate={() => setActiveControl({ scope: 'master', param: 'masterFader' })}
                 />
                 <div className="flex gap-1">
                   <LevelMeter level={masterMeters[0]} height={148} width={8} />
